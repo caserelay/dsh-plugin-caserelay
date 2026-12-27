@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.2.1
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.1.2...v0.2.1)
+
+### 🚀 Enhancements
+
+- Bump version ([1664c5b](https://github.com/caserelay/dsh-plugin-caserelay/commit/1664c5b))
+
+### ❤️ Contributors
+
+- Yisibell ([@yisibell](https://github.com/yisibell))
+
 ## v0.1.2
 
 [compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.1.1...v0.1.2)
