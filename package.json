@@ -1,6 +1,6 @@
 {
   "name": "@caserelay/dsh-plugin-caserelay",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "CaseRelay project workspace and Ego Lite connection check for DeepSeek Harness",
   "license": "MIT",
   "type": "module",
