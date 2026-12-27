@@ -1,22 +1,15 @@
-import { projectCommand } from './project'
+import { draftTool } from '@/host/draftTool'
+import { resultTool } from '@/host/resultTool'
+import { projectCommand } from '@/host/project'
+import type { HostContext } from '@/types/dsh/host'
 
 export { projectCommand }
 
-interface Context {
-  commands: {
-    register(command: {
-      definitionId: string
-      name: string
-      description: string
-      recordInput: false
-      handler: typeof projectCommand
-    }): () => void
-  }
-}
+export const inject = ['commands', 'tools']
 
-export const inject = ['commands']
-
-export function apply(ctx: Context) {
+export function apply(ctx: HostContext) {
+  ctx.tools.register(resultTool)
+  ctx.tools.register(draftTool)
   ctx.commands.register({
     definitionId: '@caserelay/dsh-plugin-caserelay',
     name: 'caserelay',

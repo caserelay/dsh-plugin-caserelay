@@ -1,14 +1,18 @@
+import { resultTool } from '@/host/resultTool'
+import { acceptancePrompt } from '@/client/dsh/acceptance'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Context } from '../../src/client/dsh/context'
+
 import {
   readRun,
   readScreenshot,
   probePrompt,
   evidencePath,
-  type RunEvent,
-} from '../../src/client/dsh/probe'
-import { requestProject } from '../../src/client/dsh/project'
+  evidenceSteps,
+} from '@/client/dsh/probe'
+import { requestProject } from '@/client/dsh/project'
+import type { ClientContext } from '@/types/dsh/client'
+import type { RunEvent } from '@/types/dsh/events'
 
 const id = '27c69f01-5337-4996-a28a-6dd2d14a4943'
 const entry = (type: string, data: RunEvent['data']) => ({
@@ -21,33 +25,46 @@ const prompt = entry('user/message', {
 const reply = (text: string) =>
   entry('assistant/message', { message: { content: [{ type: 'text', text }] } })
 const end = (kind = 'completed') => entry('turn/end', { reason: { kind } })
-const pass = reply('CaseRelay ' + id + ' PASS\nWhat needs to be done?')
+const probeValue = 'What needs to be done?'
+const success = { status: 'PASS' as const, actual: probeValue }
+function receipt(steps: unknown[], type = 'tool/result') {
+  return entry(type, {
+    name: resultTool.name,
+    meta: { caserelayResult: { runId: id, steps } },
+  })
+}
+const pass = receipt([success])
 
-test('tracks the queued probe only through its own turn', () => {
-  assert.equal(readRun([pass, end()], id), undefined)
+test('probe tracks its own turn and accepts the tool result before chat ends', () => {
   assert.equal(readRun([end(), prompt], id)?.status, 'running')
+  assert.equal(readRun([prompt, pass], id)?.status, 'passed')
   assert.equal(
-    readRun([prompt, pass, end(), end('error')], id)?.status,
+    readRun([prompt, pass, reply('检查完成。'), end()], id)?.status,
     'passed',
   )
-  assert.equal(readRun([prompt, end(), pass, end()], id)?.status, 'unknown')
-  assert.equal(readRun([prompt, pass, end('aborted')], id)?.status, 'cancelled')
+  assert.equal(readRun([prompt, end(), pass], id)?.status, 'unknown')
+  assert.equal(readRun([prompt, end('aborted')], id)?.status, 'cancelled')
   assert.equal(readRun([prompt, end('error')], id)?.status, 'failed')
 })
-
-test('requires matching ticket and exact observed value', () => {
-  for (const message of [
-    'CaseRelay other PASS\nWhat needs to be done?',
-    'CaseRelay ' + id + ' PASS\nNot What needs to be done?',
-    'PASS',
+test('chat cannot spoof a result and failed or invalid tool calls never pass', () => {
+  const fake = reply('CaseRelay ' + id + ' PASS\n' + probeValue)
+  for (const event of [
+    fake,
+    receipt([{ status: 'PASS', actual: 'wrong' }]),
+    entry('tool/result', {
+      ...pass.event.data,
+      message: { content: [], isError: true },
+    }),
+    entry('tool/ptc-dispatch', { ...pass.event.data, name: 'other' }),
+    receipt([success], 'assistant/message'),
   ]) {
-    assert.equal(
-      readRun([prompt, reply(message), end()], id)?.status,
-      'unknown',
-    )
+    assert.equal(readRun([prompt, event, end()], id)?.status, 'unknown')
   }
   assert.deepEqual(
-    readRun([prompt, reply('CaseRelay ' + id + ' FAIL\n无法连接'), end()], id),
+    readRun(
+      [prompt, receipt([{ status: 'FAIL', actual: '无法连接' }]), end()],
+      id,
+    ),
     { status: 'failed', text: '无法连接' },
   )
 })
@@ -66,7 +83,7 @@ test('rejects screenshots outside this task or with invalid PNG data', async () 
     remote: {
       workspaceFiles: { readBytes: async () => ({ ok: true, value: file }) },
     },
-  } as unknown as Context
+  } as unknown as ClientContext
   await assert.rejects(readScreenshot(ctx, 's', id), /无效/)
   file.absolutePath = '/project/' + evidencePath(id)
   assert.equal((await readScreenshot(ctx, 's', id)).type, 'image/png')
@@ -100,10 +117,185 @@ test('opens projects without chat commands or reading local overrides', async ()
       }
     },
   }
-  const ctx = { sessions, remote: { workspaceFiles } } as unknown as Context
+  const ctx = {
+    sessions,
+    remote: { workspaceFiles },
+  } as unknown as ClientContext
   assert.deepEqual(await requestProject(ctx, 's', 'open'), {
     root: '/project',
     site: 'Demo',
-    environments: [{ name: 'development', origin: 'https://example.com' }],
+    environments: [
+      {
+        name: 'development',
+        origin: 'https://example.com',
+        baseURL: 'https://example.com/private',
+      },
+    ],
   })
+})
+
+test('Host validates session, task and observations for native and program calls', async () => {
+  const content = acceptancePrompt(id, {
+    path: 'jira/TEST-123/CASE-0001.md',
+    environment: {
+      name: 'dev',
+      origin: 'https://example.com',
+      baseURL: 'https://example.com',
+    },
+    platform: 'pc',
+    count: 2,
+  })
+  assert.ok(
+    content.includes(resultTool.name) && !content.includes('最终回复首行'),
+  )
+  const task = entry('user/message', {
+    source: { kind: 'user' },
+    content: [{ type: 'text', text: content }],
+  })
+  const exec = { agent: { session: { readEvents: async () => [task.event] } } }
+  const args = {
+    runId: id,
+    steps: [success, { status: 'PASS' as const, actual: '计数为 1' }],
+  }
+  await assert.rejects(resultTool.execute(args, {}))
+  await assert.rejects(
+    resultTool.execute({ ...args, runId: crypto.randomUUID() }, exec),
+  )
+  await assert.rejects(resultTool.execute({ ...args, steps: [success] }, exec))
+  await assert.rejects(
+    resultTool.execute(
+      { ...args, steps: [{ status: 'FAIL', actual: ' ' }] },
+      exec,
+    ),
+  )
+  await assert.rejects(
+    resultTool.execute(args, {
+      agent: { session: { readEvents: async () => [task.event, end().event] } },
+    }),
+  )
+  assert.equal(await resultTool.execute(args, exec), true)
+  const meta = resultTool.output.presentationMeta(args)
+  for (const type of ['tool/result', 'tool/ptc-dispatch']) {
+    const event = entry(type, { meta, name: resultTool.name })
+    assert.equal(
+      readRun([task, event, reply('自由回复'), end()], id, 2)?.status,
+      'passed',
+    )
+  }
+  assert.equal(
+    readRun([task, receipt([{ status: 'BLOCKED', actual: '无数据' }])], id, 2)
+      ?.status,
+    'blocked',
+  )
+  assert.equal(
+    readRun(
+      [task, receipt([success, { status: 'FAIL', actual: '未更新' }])],
+      id,
+      2,
+    )?.status,
+    'failed',
+  )
+})
+
+test('session refuses stale case or environment before sending a task', async () => {
+  const { createSessionStore } = await import('@/client/dsh/session')
+  let stale = ''
+  let sent = 0
+  const binding = {
+    session: {
+      beginSubmission: () => ({ requestId: 'rpc-1', abandon() {} }),
+      prompt: async (
+        _: unknown,
+        mode: string,
+        signal: unknown,
+        requestId: string,
+      ) => {
+        assert.equal(mode, 'queue')
+        assert.equal(signal, undefined)
+        assert.equal(requestId, 'rpc-1')
+        sent++
+        return { ok: true }
+      },
+    },
+  }
+  const ctx = {
+    sessions: {
+      binding: () => binding,
+      list: {
+        getSnapshot: () => ({
+          byId: {
+            s: { id: 's', cwd: '/project', retainedBy: { mainView: 1 } },
+          },
+        }),
+      },
+    },
+    remote: {
+      workspaceFiles: {
+        stat: async (_: string, path: string) => ({
+          ok: true,
+          value: {
+            absolutePath: '/project/' + path,
+            version: path === stale ? 'changed' : 'v1',
+          },
+        }),
+      },
+    },
+  } as unknown as ClientContext
+  const session = createSessionStore(ctx).check('s')!
+  const task = {
+    path: 'jira/QA-1/CASE-0001.md',
+    version: 'v1',
+    platform: 'pc',
+    count: 1,
+    environment: {
+      name: 'ft',
+      origin: 'https://example.org',
+      baseURL: 'https://example.org/',
+      version: 'v1',
+    },
+  }
+  assert.equal(
+    await session.send('test', task, (id) => {
+      assert.equal(sent, 0)
+      assert.equal(id, 'rpc-1')
+    }),
+    'rpc-1',
+  )
+  for (stale of ['docs/cases/' + task.path, 'config/env/ft.json'])
+    await assert.rejects(session.send('test', task), /重新读取/)
+  assert.equal(sent, 1)
+})
+
+test('only count numbered PNG files for the current steps in order', () => {
+  const entries = [
+    '3.png',
+    '1.png',
+    '1.png',
+    '0.png',
+    '02.png',
+    '4.png',
+    'temp.png',
+  ].map((name) => ({ name, type: 'file' as const }))
+  assert.deepEqual(
+    evidenceSteps([...entries, { type: 'directory', name: '2.png' }], 3),
+    [1, 3],
+  )
+  assert.equal(evidencePath(id, 2), '.caserelay/checks/' + id + '/2.png')
+  assert.equal(evidencePath(id), '.caserelay/checks/' + id + '.png')
+})
+
+test('recover nine-step tool result after the prompt leaves the event window', () => {
+  const steps = Array.from({ length: 9 }, () => ({
+    status: 'PASS',
+    actual: '已核对',
+  }))
+  const result = receipt(steps)
+  assert.equal(readRun([result, end()], id, 9)?.status, 'passed')
+  assert.equal(
+    readRun([result, end()], id, 9)?.text,
+    steps.map((s, i) => i + 1 + '. PASS ' + s.actual).join('\n'),
+  )
+  assert.equal(readRun([result, end()], id, 10)?.status, 'unknown')
+  assert.equal(readRun([end(), result, end()], id, 9), undefined)
+  assert.equal(readRun([result, end()], crypto.randomUUID(), 9), undefined)
 })

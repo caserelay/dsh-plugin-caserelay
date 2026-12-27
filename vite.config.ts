@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 
 export default defineConfig({
+  resolve: { tsconfigPaths: true },
   builder: {
     async buildApp({ build, environments }) {
       await build(environments.client)
@@ -9,6 +10,7 @@ export default defineConfig({
   },
   environments: {
     host: {
+      resolve: { noExternal: ['yaml'] },
       consumer: 'server',
       build: {
         target: 'es2022',

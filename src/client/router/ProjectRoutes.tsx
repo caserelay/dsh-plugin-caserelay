@@ -1,0 +1,87 @@
+import { TaskQueue } from '@/client/tasks/queue'
+import { TasksPage } from '@/client/pages/TasksPage'
+import { useMemo, useEffect } from 'react'
+import { ReportsPage } from '@/client/pages/ReportsPage'
+import { Navigate } from 'react-router'
+import { EnvironmentsPage } from '@/client/pages/EnvironmentsPage'
+import { ConnectionPage } from '@/client/pages/ConnectionPage'
+import { CaseRoutes } from '@/client/router/CaseRoutes'
+import { paths } from '@/client/router/routes'
+import { useProjectRouter } from '@/client/router/useProjectRouter'
+import type { ProjectRoutesProps } from '@/types/ui/routes'
+
+export function ProjectRoutes({
+  project,
+  cases,
+  session,
+  scope,
+  changeScope,
+  busy,
+  scrollToTop,
+  save,
+}: ProjectRoutesProps) {
+  const { page } = useProjectRouter()
+  const queue = useMemo(
+    () => (session ? new TaskQueue(session) : undefined),
+    [session, project.root],
+  )
+  useEffect(() => queue?.connect(), [queue])
+  const casesActive =
+    page === 'cases' ||
+    page === 'create' ||
+    page === 'generate' ||
+    page === 'batch' ||
+    page === 'promote' ||
+    page === 'edit' ||
+    page === 'detail'
+  // Preserve in-flight tasks and unsaved changes when switching menu sections.
+  return (
+    <>
+      {page === 'tasks' &&
+        (session && queue ? (
+          <TasksPage session={session} queue={queue} />
+        ) : (
+          <p>请先打开项目会话。</p>
+        ))}
+      {(page === 'reports' || page === 'exceptions') &&
+        (session ? (
+          <ReportsPage
+            key={page}
+            session={session}
+            exceptions={page === 'exceptions'}
+          />
+        ) : (
+          <p>请先打开项目会话。</p>
+        ))}
+      {!page && <Navigate replace to={paths.cases} />}
+      <section hidden={!casesActive} aria-label="测试用例" id="cr-cases-panel">
+        {cases && (
+          <CaseRoutes
+            queue={queue}
+            scope={scope}
+            changeScope={changeScope}
+            scrollToTop={scrollToTop}
+            session={session}
+            project={project}
+            store={cases}
+          />
+        )}
+      </section>
+      <section
+        hidden={page !== 'environments'}
+        aria-label="测试环境"
+        id="cr-env-panel"
+        className="project-environments"
+      >
+        <EnvironmentsPage project={project} busy={busy} save={save} />
+      </section>
+      <section
+        hidden={page !== 'check'}
+        aria-label="连接检查"
+        id="cr-check-panel"
+      >
+        <ConnectionPage session={session} busy={busy} />
+      </section>
+    </>
+  )
+}

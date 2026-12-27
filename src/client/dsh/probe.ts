@@ -1,93 +1,96 @@
-import type { Context } from './context'
-import { insideWorkspace } from './project'
+import {
+  parseReceipt,
+  resultToolName,
+  resultInstruction,
+  placeholder,
+} from '@/shared/result'
+import { insideWorkspace } from '@/client/dsh/project'
+import { readToolTurn } from '@/client/dsh/toolTurn'
+import type { ClientContext, FileEntry } from '@/types/dsh/client'
+import type { EventEntry } from '@/types/dsh/events'
+import type { ProbeResult } from '@/types/execution'
 
-type Block = { type: string; text?: string }
-export interface RunEvent {
-  type: string
-  data: {
-    content?: Block[]
-    source?: { kind: string }
-    message?: { content: Block[] }
-    interrupted?: boolean
-    reason?: { kind: string; error?: { message?: string } }
-  }
+export const evidenceDir = (id: string) => '.caserelay/checks/' + id
+export const evidencePath = (id: string, step?: number) =>
+  evidenceDir(id) + (step === undefined ? '' : '/' + step) + '.png'
+
+export function evidenceSteps(entries: readonly FileEntry[], count: number) {
+  const files = new Set(
+    entries.filter((e) => e.type === 'file').map((e) => e.name),
+  )
+  return Array.from({ length: count }, (_, i) => i + 1).filter((n) =>
+    files.has(n + '.png'),
+  )
 }
-export type ProbeResult = {
-  status: 'running' | 'passed' | 'failed' | 'cancelled' | 'unknown'
-  text: string
-}
-export const evidencePath = (id: string) => '.caserelay/checks/' + id + '.png'
 
 export function probePrompt(id: string) {
-  return `[CaseRelay ${id}] 请用 ego-browser 在 Ego Lite 新建独立任务空间，打开 https://demo.playwright.dev/todomvc/#/，只读核对新增待办输入框的占位文字是否完全等于 What needs to be done?。将本次输入框截图保存为当前工作区下的 ${evidencePath(id)}，必要时创建目录。最后只关闭本次创建的空间。最终回复首行写 CaseRelay ${id} 加一个空格及 PASS 或 FAIL，下一行仅写实际占位文字或失败原因，不加解释或格式。只有核对一致且截图已保存才能报告 PASS。`
+  return `[CaseRelay ${id}] [probe] 请用 ego-browser 在 Ego Lite 新建独立任务空间，打开 https://demo.playwright.dev/todomvc/#/，只读核对新增待办输入框的占位文字是否完全等于 ${placeholder}。将本次输入框截图保存为当前工作区下的 ${evidencePath(id)}，必要时创建目录。最后只关闭本次创建的空间。只有核对一致且截图已保存才能报告 PASS，actual 填写实际占位文字。${resultInstruction(id)}`
 }
 
-function text(blocks?: Block[]) {
-  return (
-    blocks
-      ?.filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('')
-      .trim() || ''
-  )
-}
-
-// A queued prompt belongs to the turn that admits its user/message, not the
-// turn running when the request was submitted.
 export function readRun(
-  entries: readonly { event: RunEvent }[],
+  entries: readonly EventEntry[],
   id: string,
+  count?: number,
+  requestId?: string,
 ): ProbeResult | undefined {
-  const start = entries.findIndex(
-    ({ event }) =>
-      event.type === 'user/message' &&
-      event.data.source?.kind === 'user' &&
-      text(event.data.content).startsWith('[CaseRelay ' + id + ']'),
+  const turn = readToolTurn(
+    entries,
+    id,
+    resultToolName,
+    'caserelayResult',
+    requestId,
   )
-  if (start < 0) return
-  let answer = ''
-  for (let i = start + 1; i < entries.length; i++) {
-    const { type, data } = entries[i].event
-    if (type === 'turn/start')
-      return { status: 'unknown', text: '未收到本次任务的结束事件。' }
-    if (type === 'assistant/message' && !data.interrupted) {
-      const message = text(data.message?.content)
-      if (message) answer = message
+  if (turn?.status !== 'submitted') return turn
+  return receiptResult(turn.payload, id, count)
+}
+
+export function receiptResult(
+  raw: unknown,
+  id: string,
+  count?: number,
+): ProbeResult {
+  try {
+    const { steps, runId } = parseReceipt(raw, count)
+    if (runId !== id) throw new Error()
+    const status = steps.some((s) => s.status === 'FAIL')
+      ? 'failed'
+      : steps.some((s) => s.status === 'BLOCKED')
+        ? 'blocked'
+        : 'passed'
+    const result =
+      count === undefined
+        ? steps[0].actual
+        : steps
+            .map(
+              (step, index) =>
+                index +
+                1 +
+                '. ' +
+                step.status +
+                ' ' +
+                step.actual.replace(/[\r\n]+/g, ' '),
+            )
+            .join('\n')
+    return { status, text: result }
+  } catch {
+    return {
+      status: 'unknown',
+      text: '工具回传的步骤或观察无效，请核对任务。',
     }
-    if (type !== 'turn/end') continue
-    const reason = data.reason
-    if (reason?.kind === 'aborted' || reason?.kind === 'interrupted')
-      return { status: 'cancelled', text: '本次任务已中断。' }
-    if (reason?.kind !== 'completed')
-      return {
-        status: 'failed',
-        text:
-          reason?.error?.message ||
-          '任务未完成（' + (reason?.kind || '未知原因') + '）。',
-      }
-    const [header, ...body] = answer.split(/\r?\n/)
-    const marker = header.replaceAll('**', '').replaceAll('`', '').trim()
-    const result = body.join('\n').trim()
-    if (marker === 'CaseRelay ' + id + ' FAIL')
-      return { status: 'failed', text: result || 'Agent 报告检查失败。' }
-    if (
-      marker === 'CaseRelay ' + id + ' PASS' &&
-      result.replace(/^`(.*)`$/, '$1') === 'What needs to be done?'
-    )
-      return { status: 'passed', text: result }
-    return { status: 'unknown', text: answer || 'Agent 没有返回可核对的结果。' }
   }
-  return { status: 'running', text: 'Agent 正在执行检查…' }
 }
 
 export async function readScreenshot(
-  ctx: Context,
+  ctx: ClientContext,
   sessionId: string,
   id: string,
+  step?: number,
 ) {
+  if (step !== undefined && (!Number.isSafeInteger(step) || step < 1))
+    throw new Error('无效步骤。')
   if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
   const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
-  const path = evidencePath(id)
+  const path = evidencePath(id, step)
   const reply = await ctx.remote.workspaceFiles.readBytes(sessionId, path, {})
   if (!reply.ok) throw new Error('未能读取本次截图，请确认 Agent 已保存文件。')
   const { data, eof, absolutePath } = reply.value

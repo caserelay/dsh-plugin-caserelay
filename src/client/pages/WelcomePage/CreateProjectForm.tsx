@@ -1,12 +1,8 @@
 import { useState } from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { CreateProjectFormProps } from '@/types/ui/project'
 
-interface Props {
-  busy: boolean
-  onCreate: (data: { site: string; baseURL: string }) => void
-}
-
-export function CreateProjectForm({ busy, onCreate }: Props) {
+export function CreateProjectForm({ busy, onCreate }: CreateProjectFormProps) {
   const [site, setSite] = useState('')
   const [baseURL, setBaseURL] = useState('')
 
@@ -44,16 +40,6 @@ export function CreateProjectForm({ busy, onCreate }: Props) {
           disabled={busy || !site.trim() || !baseURL.trim()}
         >
           创建项目
-        </Button>
-        <Button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setSite('TodoMVC')
-            setBaseURL('https://demo.playwright.dev/todomvc/#/')
-          }}
-        >
-          填入 TodoMVC 示例
         </Button>
       </footer>
     </form>

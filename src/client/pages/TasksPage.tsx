@@ -1,0 +1,195 @@
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { useSyncExternalStore } from 'react'
+import { currentRow, runnable } from '@/shared/jobs'
+import { outcomes } from '@/shared/reports'
+import { Disclosure } from '@/client/components/Disclosure'
+import { LiveSteps } from '@/client/components/StepEvidence'
+import { TaskResult } from '@/client/components/TaskResult'
+import { useProjectRouter } from '@/client/router/useProjectRouter'
+import { paths } from '@/client/router/routes'
+import type { TaskViewProps, TaskCardProps } from '@/types/jobs'
+
+function TaskCard({ job, session, queue }: TaskCardProps) {
+  const { reports, scheduled } = queue.snapshot()
+  const position = scheduled.indexOf(job.id)
+  const active = position >= 0
+  const stopped = job.state === 'stopped'
+  const ended = stopped || job.state === 'finished'
+  const rows = runnable(job)
+  const target = rows[0].task!
+  const completed = rows.filter((r) => r.status)
+  const passed = completed.filter((r) => r.status === 'passed').length
+  const current = currentRow(job)
+  const status = stopped
+    ? '已终止'
+    : ended
+      ? '已完成'
+      : job.state === 'paused'
+        ? current?.run && !job.note
+          ? '暂停中'
+          : '已暂停'
+        : !active
+          ? '待恢复'
+          : position
+            ? '排队中'
+            : '执行中'
+  return (
+    <article className="task-card">
+      <header>
+        <div className="task-name">
+          <Tag tone={ended ? 'neutral' : 'info'}>{status}</Tag>
+          <b>{job.title}</b>
+        </div>
+        {!ended && (
+          <div className="task-controls">
+            {active ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void queue.control(job.id, 'pause')}
+              >
+                暂停
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void queue.control(job.id, 'resume')}
+              >
+                {job.state === 'paused' ? '继续' : '恢复执行'}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              onClick={() => void queue.control(job.id, 'stop')}
+            >
+              终止
+            </Button>
+          </div>
+        )}
+      </header>
+      <small>
+        {job.kind === 'single' ? '单条' : '批量'} · {target.environment.name} ·{' '}
+        {target.platform.toUpperCase()} ·{' '}
+        {new Date(job.created).toLocaleString()} · {job.id.slice(0, 8)}
+      </small>
+      <div className="task-summary" aria-live="polite">
+        <b>
+          已完成 {completed.length} / {rows.length}
+        </b>
+        <span>
+          通过 {passed} · 异常 {completed.length - passed} · 跳过{' '}
+          {job.rows.length - rows.length}
+        </span>
+      </div>
+      <progress
+        aria-label="用例完成进度"
+        value={completed.length}
+        max={rows.length}
+      />
+      {job.note && <p role="status">{job.note}</p>}
+      {!ended && current && (
+        <>
+          <p>
+            {current.run ? '已提交' : active ? '准备执行' : '下一条'} ·{' '}
+            {current.title}
+          </p>
+          {current.run && current.task && (
+            <LiveSteps
+              session={session}
+              id={current.run.id}
+              key={current.run.id}
+              task={current.task}
+              started={current.run.started}
+              label="等待回执"
+            />
+          )}
+          {!active && !job.note && (
+            <small>
+              {current.run
+                ? '正在核对原回执，继续时不会重复提交。'
+                : '继续后从首条未执行的用例开始。'}
+            </small>
+          )}
+        </>
+      )}
+      <Disclosure title={'用例明细（' + job.rows.length + '）'}>
+        {job.rows.map((row) => (
+          <div className="task-item" key={row.path}>
+            <div className="task-summary">
+              <b>{row.title}</b>
+              <span>
+                {row.status
+                  ? outcomes[row.status]
+                  : row.reason
+                    ? '跳过 · ' + row.reason
+                    : row.run
+                      ? '已提交'
+                      : stopped
+                        ? '未执行'
+                        : '待执行'}
+              </span>
+            </div>
+            <small>{row.path}</small>
+            {row.status && row.run && (
+              <Disclosure title="查看结果与截图">
+                <TaskResult
+                  queue={queue}
+                  session={session}
+                  row={row}
+                  report={reports[row.run.id]}
+                />
+              </Disclosure>
+            )}
+          </div>
+        ))}
+      </Disclosure>
+    </article>
+  )
+}
+
+export function TasksPage({ queue, session }: TaskViewProps) {
+  const { jobs, loading, error } = useSyncExternalStore(
+    queue.subscribe,
+    queue.snapshot,
+  )
+  const { navigate } = useProjectRouter()
+  const pending = jobs.filter(
+    (j) => j.state === 'paused' || j.state === 'running',
+  )
+  const history = jobs.filter(
+    (j) => j.state === 'stopped' || j.state === 'finished',
+  )
+  return (
+    <section className="task-center">
+      <header>
+        <h2>执行任务</h2>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={loading}
+          onClick={() => void queue.reload()}
+        >
+          {loading ? '正在读取…' : '刷新任务'}
+        </Button>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {!jobs.length && !loading && !error && (
+        <div className="task-empty">
+          <p>暂无执行任务</p>
+          <Button variant="primary" onClick={() => navigate(paths.cases)}>
+            选择用例
+          </Button>
+        </div>
+      )}
+      {!!pending.length && (
+        <p>
+          暂停会让当前用例跑完。终止会停止后续派发，并尝试中断当前用例。关闭面板后，请在这里恢复执行。
+        </p>
+      )}
+      {[...pending, ...history].map((job) => (
+        <TaskCard key={job.id} job={job} queue={queue} session={session} />
+      ))}
+    </section>
+  )
+}

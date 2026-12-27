@@ -1,4 +1,6 @@
-export function SidebarIcon({ size }: { size: number }) {
+import type { SidebarIconProps } from '@/types/ui/project'
+
+export function SidebarIcon({ size }: SidebarIconProps) {
   return (
     <svg
       width={size}

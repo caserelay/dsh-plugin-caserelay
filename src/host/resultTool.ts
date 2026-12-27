@@ -1,0 +1,55 @@
+import { parseReceipt, resultToolName } from '@/shared/result'
+import { storeReceipt } from '@/host/jobs'
+import { currentTask } from '@/host/task'
+import type { ToolExecution } from '@/types/dsh/host'
+import type { Receipt } from '@/types/execution'
+
+export const resultTool = {
+  name: resultToolName,
+  host: 'independent',
+  description:
+    '提交当前 CaseRelay 验收或连接检查的最终观察。仅在 CaseRelay 明确要求时调用。按顺序提供截至结束或阻塞时的全部步骤，不提交凭据和截图内容。',
+  parameters: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['runId', 'steps'],
+    properties: {
+      runId: { type: 'string', description: '当前 CaseRelay 请求中的 UUID' },
+      steps: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['status', 'actual'],
+          properties: {
+            status: { type: 'string', enum: ['PASS', 'FAIL', 'BLOCKED'] },
+            actual: {
+              type: 'string',
+              description:
+                '该步实际观察或失败、阻塞原因。连接检查通过时填写实际占位文字。',
+            },
+          },
+        },
+      },
+    },
+  },
+  output: {
+    schema: { type: 'boolean' },
+    render: () => [
+      { type: 'text', text: 'CaseRelay 已接收结果，面板将核验截图。' },
+    ],
+    presentationMeta: (args: Receipt) => ({ caserelayResult: args }),
+  },
+  async execute(args: unknown, exec: ToolExecution) {
+    const task = await currentTask(exec)
+    if (
+      task.kind === 'drafts' ||
+      parseReceipt(args, task.count).runId !== task.id
+    )
+      throw new Error('当前会话的执行任务与 runId 不匹配。')
+    const cwd = exec.agent?.session.header?.cwd
+    if (task.jobId && cwd && task.count)
+      await storeReceipt(cwd, task.jobId, parseReceipt(args, task.count))
+    return true
+  },
+}

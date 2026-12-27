@@ -1,6 +1,6 @@
-import { createMainPanel } from './components/MainPanel'
-import { SidebarIcon } from './components/SidebarIcon'
-import type { Context } from './dsh/context'
+import { createMainPanel } from '@/client/layouts/MainPanel'
+import { SidebarIcon } from '@/client/layouts/SidebarIcon'
+import type { ClientContext } from '@/types/dsh/client'
 
 export const inject = [
   'slots',
@@ -8,8 +8,11 @@ export const inject = [
   'remote.commands',
   'remote.workspaceFiles',
   'sessions',
+  'workspaces',
+  'uiWorkspace',
+  'layout',
 ]
-export function apply(ctx: Context) {
+export function apply(ctx: ClientContext) {
   ctx.slots.inject('main', () =>
     ctx.slots.register(
       { name: 'main', key: 'caserelay' },

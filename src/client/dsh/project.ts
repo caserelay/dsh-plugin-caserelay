@@ -1,11 +1,6 @@
-import { parseProject } from '../../shared/project'
-import type { Context } from './context'
-
-export interface Project {
-  root: string
-  site?: string
-  environments: { name: string; origin: string }[]
-}
+import { parseProject } from '@/shared/project'
+import type { ClientContext } from '@/types/dsh/client'
+import type { Project } from '@/types/project'
 
 export function insideWorkspace(root: string, path: string, relative: string) {
   const normalize = (value: string) =>
@@ -14,23 +9,13 @@ export function insideWorkspace(root: string, path: string, relative: string) {
 }
 
 export async function requestProject(
-  ctx: Context,
+  ctx: ClientContext,
   id: string,
   command: string,
 ): Promise<Project> {
   const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd
   if (!root) throw new Error('请先在本地工作区打开会话。')
-  if (command !== 'open') {
-    const reply = await ctx.remote.commands.execute(
-      id,
-      '/caserelay ' + command,
-      [],
-    )
-    if (!reply.ok) throw new Error(reply.error.message)
-    const result = reply.value?.result
-    if (result?.kind !== 'success')
-      throw new Error(result?.text || '项目创建失败。')
-  }
+  if (command !== 'open') await runProjectCommand(ctx, id, command)
   const files = ctx.remote.workspaceFiles
   const directory = 'config/env'
   const listing = await files.list(id, directory)
@@ -42,6 +27,7 @@ export async function requestProject(
   if (listing.value.truncated || listing.value.path !== directory)
     throw new Error('环境目录不完整或指向其他位置。')
   try {
+    const versions = new Map<string, string>()
     const project = await parseProject(
       listing.value.entries.map((entry) => entry.name),
       async (file) => {
@@ -53,13 +39,34 @@ export async function requestProject(
           !insideWorkspace(root, reply.value.absolutePath, path)
         )
           throw new Error('配置文件不完整或路径异常。')
+        versions.set(file, reply.value.version)
         return reply.value.text
       },
     )
+    for (const env of project.environments) {
+      const version = versions.get(env.name + '.json')
+      if (version) Object.assign(env, { version })
+    }
     return { root, ...project }
   } catch (error) {
     if (error instanceof SyntaxError)
       throw new Error('项目配置格式有误，请检查 JSON 文件。', { cause: error })
     throw error
   }
+}
+
+export async function runProjectCommand(
+  ctx: ClientContext,
+  id: string,
+  command: string,
+) {
+  const reply = await ctx.remote.commands.execute(
+    id,
+    '/caserelay ' + command,
+    [],
+  )
+  if (!reply.ok) throw new Error(reply.error.message)
+  const result = reply.value?.result
+  if (result?.kind !== 'success')
+    throw new Error(result?.text || '项目创建失败。')
 }

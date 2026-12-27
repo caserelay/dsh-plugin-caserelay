@@ -34,6 +34,7 @@ export async function parseProject(
     environments.push({
       name: file.slice(0, -5),
       origin: new URL(url).origin,
+      baseURL: url,
     })
   }
 

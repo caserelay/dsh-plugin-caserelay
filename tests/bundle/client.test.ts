@@ -1,3 +1,4 @@
+import * as React from 'react'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
@@ -28,7 +29,7 @@ test('Harness loads the client and registers both CaseRelay slots', () => {
       assert.equal(id, '@caserelay/dsh-plugin-caserelay')
       const plugin = factory((name) => {
         modules.add(name)
-        return {}
+        return name === 'react' ? React : {}
       })
       plugin.apply({
         sessions: { list: {} },
@@ -42,7 +43,7 @@ test('Harness loads the client and registers both CaseRelay slots', () => {
       })
     },
   }
-  runInNewContext(source, { window: { __ModuleLoader__: loader } })
+  runInNewContext(source, { URL, window: { __ModuleLoader__: loader } })
   assert.deepEqual(
     modules,
     new Set([

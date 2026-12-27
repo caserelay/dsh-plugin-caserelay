@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, symlink, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { projectCommand } from '../../src/host/project'
+import { projectCommand } from '@/host/project'
 
 async function workspace(t: TestContext) {
   const cwd = await mkdtemp(join(tmpdir(), 'caserelay-test-'))
@@ -52,4 +52,31 @@ test('reject invalid origins and config symlinks', async (t) => {
   )
   await symlink(tmpdir(), join(cwd, 'config'), 'junction')
   assert.equal((await run(create)).kind, 'error')
+})
+
+test('environment updates reject stale and reserved names, keep URLs out of command results', async (t) => {
+  const { run, cwd } = await workspace(t)
+  await run(create)
+  const save = (
+    name: string,
+    previous: string | null,
+    baseURL = 'https://example.org/ft',
+  ) => run('environment ' + JSON.stringify({ name, previous, baseURL }))
+  for (const name of ['default', 'local', '../ft'])
+    assert.equal((await save(name, null)).kind, 'error')
+  assert.deepEqual(await save('ft', null), {
+    kind: 'success',
+    text: '已保存测试环境。',
+  })
+  assert.equal((await save('ft', null)).kind, 'error')
+  assert.equal((await save('ft', 'https://old.example.org')).kind, 'error')
+  assert.equal(
+    (await save('ft', 'https://example.org/ft', 'https://new.example.org'))
+      .kind,
+    'success',
+  )
+  assert.equal(
+    JSON.parse(await readFile(join(cwd, 'config/env/ft.json'), 'utf8')).baseURL,
+    'https://new.example.org',
+  )
 })

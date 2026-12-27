@@ -1,48 +1,112 @@
-import { useEffect, useState } from 'react'
-import { readRun, type ProbeResult } from '../dsh/probe'
-import type { CheckSession } from '../dsh/session'
+import { observeToolResults } from '@/client/dsh/toolTurn'
+import { recordResult } from '@/client/dsh/record'
+import { acceptancePrompt } from '@/client/dsh/acceptance'
+import { probePrompt, readRun } from '@/client/dsh/probe'
+import { useEffect, useRef, useState } from 'react'
+import type {
+  Acceptance,
+  CheckSession,
+  ProbeResult,
+  ProbeRun,
+  ProbeState,
+} from '@/types/execution'
 
-export type Status =
-  ProbeResult['status'] | 'sending' | 'queued' | 'loading' | 'timeout'
-interface Run {
-  id: string
-  started: number
-}
-function restore(key: string): Run | undefined {
+function restore(key: string): ProbeRun | undefined {
   const saved = sessionStorage.getItem(key)
   if (!saved) return
-  const [id, time] = saved.split(':')
+  const [token, requestId] = saved.split(':rpc:')
+  const [id, time, mode, batch, total] = token.split(':')
   if (/^[a-f0-9-]{36}$/.test(id) && Number.isFinite(Number(time)))
-    return { id, started: Number(time) }
+    return {
+      id,
+      started: Number(time),
+      requestId,
+      steps: mode === 'steps',
+      batch,
+      total: Number(total) || 1,
+    }
 }
 
-export function useProbe(session: CheckSession) {
-  const key = 'caserelay:probe:' + session.sessionId
-  const [run, setRun] = useState(() => restore(key))
-  const [result, setResult] = useState<{ status: Status; text: string }>()
+export function useProbe(
+  session: CheckSession,
+  task?: Acceptance,
+  fresh = false,
+) {
+  const key = task
+    ? 'caserelay:case:' +
+      JSON.stringify([
+        session.sessionId,
+        task.path,
+        task.version,
+        task.environment.name,
+        task.environment.origin,
+        task.environment.version,
+        task.platform,
+        task.count,
+      ])
+    : 'caserelay:probe:' + session.sessionId
+  const count = task?.count
+  const [run, setRun] = useState(() => (fresh ? undefined : restore(key)))
+  const [result, setResult] = useState<ProbeState>()
+  const [available, setAvailable] = useState<number[]>([])
   const [preview, setPreview] = useState('')
   const [warning, setWarning] = useState('')
+  const [slow, setSlow] = useState(false)
   const [retry, setRetry] = useState(0)
   const { events, screenshot } = session
+
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   async function start() {
     const id = crypto.randomUUID()
     const started = Date.now()
+    setSlow(false)
+    setAvailable([])
     setPreview('')
     setWarning('')
     setResult({ status: 'sending', text: '' })
-    setRun({ id, started })
-    sessionStorage.setItem(key, id + ':' + started)
+    sessionStorage.removeItem(key)
+    setRun(undefined)
+    let token =
+      id +
+      ':' +
+      started +
+      (task
+        ? ':steps:' + (task.batch?.id ?? id) + ':' + (task.batch?.total ?? 1)
+        : '')
     try {
-      await session.send(id)
+      await session.send(
+        task ? acceptancePrompt(id, task) : probePrompt(id),
+        task,
+        (requestId) => {
+          token += ':rpc:' + requestId
+          sessionStorage.setItem(key, token)
+          const next = {
+            id,
+            started,
+            requestId,
+            steps: !!task,
+            batch: task?.batch?.id,
+            total: task?.batch?.total,
+          }
+          if (mounted.current) setRun(next)
+          else if (task) session.reports.wait({ ...next, task })
+        },
+      )
       setResult((current) =>
         current?.status === 'sending'
           ? { status: 'queued', text: '已提交，等待 Agent 接收。' }
           : current,
       )
     } catch (error) {
-      if (sessionStorage.getItem(key) !== id + ':' + started) return
-      sessionStorage.removeItem(key)
+      session.reports.waiting.delete(id)
+      if (sessionStorage.getItem(key) === token) sessionStorage.removeItem(key)
       setRun(undefined)
       setResult({
         status: 'failed',
@@ -51,24 +115,34 @@ export function useProbe(session: CheckSession) {
     }
   }
 
+  const detached = result?.status === 'detached'
   useEffect(() => {
-    if (!run) return
+    if (run) session.reports.waiting.delete(run.id)
+    if (!run || detached) return
     const { id, started } = run
     let disposed = false
     let url = ''
     let done = false
-    const timer = setTimeout(
-      () => {
-        if (!done)
-          setResult({
-            status: 'timeout',
-            text: '尚未收到结果。请在会话中检查排队或授权状态，任务可能仍在执行。',
-          })
-      },
+    // Elapsed time alone cannot tell us whether the Agent has stopped.
+    const reminder = setTimeout(
+      () => setSlow(true),
       Math.max(0, started + 5 * 60_000 - Date.now()),
     )
     async function finish(answer: ProbeResult) {
       setResult({ status: 'loading', text: answer.text })
+      if (count && run?.steps) {
+        if (!task) return
+        const { available, warning, status } = await recordResult(
+          session,
+          { ...run, task },
+          answer,
+        )
+        if (disposed) return
+        setAvailable(available)
+        setWarning(warning)
+        setResult({ ...answer, status })
+        return
+      }
       try {
         const image = await screenshot(id)
         if (disposed) return
@@ -88,53 +162,65 @@ export function useProbe(session: CheckSession) {
         setWarning(error instanceof Error ? error.message : '截图读取失败。')
       }
     }
-    function update() {
-      if (done) return
-      const answer = readRun(events.getSnapshot().entries, id)
+    const off = observeToolResults(events, (entries) => {
+      const answer = readRun(entries, id, count, run.requestId)
       if (!answer || answer.status === 'running') {
         const status = answer ? 'running' : 'queued'
         setResult((current) =>
           (!answer && current?.status === 'sending') ||
           current?.status === status ||
-          current?.status === 'timeout'
+          current?.status === 'detached'
             ? current
             : { status, text: answer?.text || '已提交，等待 Agent 接收。' },
         )
         return
       }
       done = true
-      clearTimeout(timer)
-      if (answer.status === 'cancelled') setResult(answer)
+      clearTimeout(reminder)
+      if (answer.status === 'cancelled' && !run?.steps) setResult(answer)
       else void finish(answer)
-    }
-    const off = events.subscribe(() => {
-      if (done) return
-      const change = events.getSnapshot().change
-      if (
-        change?.kind === 'append' &&
-        change.entries?.every(
-          (entry) => entry.event.type === 'assistant/live-chunk',
-        )
-      )
-        return
-      update()
+      return true
     })
-    update()
     return () => {
+      if (
+        !done &&
+        task &&
+        run.steps &&
+        sessionStorage.getItem(key)?.startsWith(id + ':')
+      )
+        session.reports.wait({ ...run, task })
       disposed = true
       off()
-      clearTimeout(timer)
+      clearTimeout(reminder)
       if (url) URL.revokeObjectURL(url)
     }
-  }, [events, run, screenshot, retry])
+  }, [events, run, screenshot, retry, count, detached])
 
   const pending =
     result &&
     ['sending', 'queued', 'running', 'loading'].includes(result.status)
 
+  function detach() {
+    setResult({
+      status: 'detached',
+      text: '已停止等待，Agent 可能仍在执行。请先在会话中核对结果，避免重复执行。',
+    })
+  }
   function reload() {
+    if (detached) setResult({ status: 'queued', text: '正在检查本次回执…' })
     setWarning('')
     setRetry((n) => n + 1)
   }
-  return { start, pending, result, warning, preview, run, reload }
+  return {
+    slow: slow && pending && result?.status !== 'loading',
+    detach,
+    available,
+    start,
+    pending,
+    result,
+    warning,
+    preview,
+    run,
+    reload,
+  }
 }
