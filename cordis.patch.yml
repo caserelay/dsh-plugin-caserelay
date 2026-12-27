@@ -1,0 +1,3 @@
+- insert:
+    - id: caserelay
+      name: "@caserelay/dsh-plugin-caserelay"

@@ -44,7 +44,7 @@ flowchart TD
 
 ```mermaid
 flowchart LR
-    UI[DSH 侧栏入口与主面板] --> Client[预编译 Vue 页面]
+    UI[DSH 侧栏入口与主面板] --> Client[React 主面板]
     Client <-->|类型化请求与事件| Host[DSH Host 插件]
     Host <-->|会话与受限工具| Agent[Harness Agent 与 Skills]
     Agent -->|ego-browser| Ego[Ego Lite 独立 Space]
@@ -57,7 +57,7 @@ flowchart LR
 ```
 
 - **开发与分发**　使用 TypeScript、pnpm、Vite。构建阶段产出 Host 模块、Client 模块、界面资源、Skill 及回放所需资源。通过 `package.json` 的 `dsh.bundle.patch` 声明 Cordis 配置，约束已验证的 `engines.dsh` 范围。开发工具仅用于构建和测试。[官方打包指南](https://deepseek-harness.github.io/deepseek-harness/en/develop/basic/publish)
-- **Client**　原生适配层注册侧栏入口及主面板，按挂载周期将预编译的 Vue 3、Element Plus、Sass 界面挂载到独立容器。样式限定在插件根节点，弹层跟随容器。首选复用 Hub 的表单字段、筛选和报告展示逻辑，把依赖 VitePress 内容加载器的部分改为 Host 查询。面板卸载时清理 Vue 实例与订阅。[官方插槽说明](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/slots)
+- **Client**　通过 DSH 插槽注册侧栏入口和 React 主面板，复用宿主的 React、Button 和 Input。Sass 样式限定在插件根节点。切换会话时按会话 ID 重建面板，重新读取工作区。[官方插槽说明](https://deepseek-harness.github.io/deepseek-harness/reference/subsystems/slots)
 - **Host**　持有工作区授权、项目索引、任务队列、文件写入和资源访问能力。页面通过 DSH 支持的远程接口调用 Host。Agent 工具调用同一组服务。首版无需另行部署 MCP 服务或启动 VitePress 开发服务器。
 - **Agent**　复用 `prd-to-test-cases` 与 `run-case` 的业务规则，将依赖仓库脚本的命令改为插件工具。任务专用会话携带运行编号和当前用例，Host 按需返回下一步所需数据。会话结束后进度仍可从磁盘恢复。[会话接口参考](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/README.md)
 - **浏览器**　通过本机 `ego-browser` 接入 Ego Lite。首次连接检查可执行程序、连接状态、空间创建及截图读取。诊断失败时提供打开应用、重新连接、查看安装说明等界面操作。
@@ -71,7 +71,13 @@ dsh-plugin-caserelay/
 ├── cordis.patch.yml
 ├── src/
 │   ├── host/          # DSH 生命周期、授权、工作区和会话
-│   ├── client/        # 入口、面板、页面、组件和样式
+│   │   ├── index.ts    # 注册 DSH 命令
+│   │   └── project.ts  # 项目创建、读取与配置校验
+│   ├── client/
+│   │   ├── index.tsx  # 注册 DSH 插槽
+│   │   ├── components/ # 主面板、项目表单和侧栏图标
+│   │   ├── dsh/        # 宿主接口、会话订阅和项目命令
+│   │   └── styles/    # Sass 样式
 │   ├── contracts/     # 请求、事件、错误码和运行时校验
 │   ├── domain/        # 用例解析、计划、结果判定与报告
 │   ├── adapters/      # 文件存储、Ego Lite、Midscene、团队同步
@@ -247,7 +253,7 @@ v0.1 至 v0.3 先完成单机验收。v0.4 引入可选团队同步，目标是�
 
 | 版本 | 交付范围 | 通过条件 |
 | --- | --- | --- |
-| v0.1.0 | Bundle、入口、Vue 页面、项目读写、Agent 与 Ego Lite 技术验证 | 在干净桌面环境通过界面安装、创建项目、重开读取；从按钮发起 Agent，在新 Space 读取 TodoMVC 输入框并保存截图 |
+| v0.1.0 | Bundle、入口、React 页面、项目读写、Agent 与 Ego Lite 技术验证 | 在干净桌面环境通过界面安装、创建项目、重开读取；从按钮发起 Agent，在新 Space 读取 TodoMVC 输入框并保存截图 |
 | v0.2.0 | 可视化用例、环境配置、Jira 检索、分类标签 | 能打开 Hub 样本，正确区分两个工单下的同号用例。表单保存后通过 Hub 校验，未知字段和正文保留 |
 | v0.3.0 | AI 生成、批量验收、断点续跑、回放与复测 | 执行整单，中断后恢复，验证两份明细和一份汇总。回放可播放，复测产生独立记录 |
 | v0.4.0 | 团队同步、历史与冲突处理、Hub 发布 | 两台机器离线修改同一用例后可恢复双方内容，附件与报告同步完整，Hub 按环境显示 |
@@ -258,7 +264,7 @@ v0.1 至 v0.3 先完成单机验收。v0.4 引入可选团队同步，目标是�
 | 待验证项 | 验证方式 | 失败时的处理 |
 | --- | --- | --- |
 | DSH 桌面端能否直接安装含依赖的插件 | 用无开发工具的干净账号，从打包产物安装并重启 | 检查宿主运行时与包管理依赖，改用自包含产物或管理员预部署。未达标前不宣称免安装 |
-| Client 能否稳定挂载 Vue | 检查当前版本插槽、主题、弹层、切换会话与插件重载 | 评估受限内嵌页面和消息桥，验证消息来源与资源访问 |
+| React 面板能否随会话正确切换 | 检查当前版本插槽、主题、弹层、切换会话与插件重载 | 评估受限内嵌页面和消息桥，验证消息来源与资源访问 |
 | 面板能否发起专用 Agent 会话 | 记录请求、会话、运行编号的对应关系，验证取消和重连 | 先用预填对话由用户点击发送，保留同一任务标识 |
 | Ego Lite 能否从宿主连接 | 检查命令发现、空间隔离、截图、关闭和断线恢复 | 显示具体缺失能力与重连入口，保留任务和证据 |
 | Midscene 能否随包运行 | 打包后离线导出多步样本，在受限视图实际播放 | 保留逐步截图，提供独立打开和重新导出入口 |

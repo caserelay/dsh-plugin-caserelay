@@ -1,0 +1,114 @@
+.caserelay-panel {
+  flex: 1;
+  height: 100%;
+  overflow: auto;
+  main {
+    max-width: 680px;
+    margin: auto;
+    padding: 32px clamp(18px, 5vw, 60px);
+    font:
+      15px/1.6 system-ui,
+      sans-serif;
+    overflow-wrap: anywhere;
+  }
+  header,
+  footer,
+  .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  header,
+  .row {
+    justify-content: space-between;
+  }
+  header {
+    margin-bottom: 38px;
+  }
+  strong {
+    font-size: 19px;
+    letter-spacing: -0.5px;
+  }
+  strong::before {
+    content: "✓";
+    background: #14735f;
+    color: white;
+    padding: 3px 7px;
+    border-radius: 9px;
+    margin-right: 9px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 30px;
+    letter-spacing: -0.6px;
+  }
+  h2 {
+    font-size: 17px;
+    margin: 0 0 8px;
+  }
+  p {
+    margin: 4px 0 16px;
+    opacity: 0.78;
+  }
+  .path {
+    font: 13px/1.6 monospace;
+    margin-bottom: 30px;
+  }
+  .row {
+    padding: 14px 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  }
+  label {
+    display: grid;
+    gap: 7px;
+    margin-bottom: 20px;
+  }
+  aside {
+    margin-top: 36px;
+    padding: 22px;
+    background: #409d8710;
+    border-radius: 14px;
+  }
+  details {
+    margin-bottom: 16px;
+    font-size: 13px;
+  }
+  summary {
+    cursor: pointer;
+  }
+  [role="alert"] {
+    color: #d15836;
+  }
+}
+.caserelay-panel .check-result {
+  margin-top: 18px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  padding-top: 16px;
+  [data-status="passed"] {
+    color: #20866f;
+  }
+  [data-status="failed"] {
+    color: #d15836;
+  }
+  p {
+    white-space: pre-wrap;
+  }
+  figure {
+    margin: 12px 0 0;
+  }
+  img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 8px;
+  }
+  figcaption {
+    font-size: 12px;
+    margin-top: 8px;
+  }
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+}

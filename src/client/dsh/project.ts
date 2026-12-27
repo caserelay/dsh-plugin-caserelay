@@ -1,0 +1,65 @@
+import { parseProject } from '../../shared/project'
+import type { Context } from './context'
+
+export interface Project {
+  root: string
+  site?: string
+  environments: { name: string; origin: string }[]
+}
+
+export function insideWorkspace(root: string, path: string, relative: string) {
+  const normalize = (value: string) =>
+    value.replaceAll('\\', '/').replace(/\/$/, '')
+  return normalize(path) === normalize(root) + '/' + relative
+}
+
+export async function requestProject(
+  ctx: Context,
+  id: string,
+  command: string,
+): Promise<Project> {
+  const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd
+  if (!root) throw new Error('请先在本地工作区打开会话。')
+  if (command !== 'open') {
+    const reply = await ctx.remote.commands.execute(
+      id,
+      '/caserelay ' + command,
+      [],
+    )
+    if (!reply.ok) throw new Error(reply.error.message)
+    const result = reply.value?.result
+    if (result?.kind !== 'success')
+      throw new Error(result?.text || '项目创建失败。')
+  }
+  const files = ctx.remote.workspaceFiles
+  const directory = 'config/env'
+  const listing = await files.list(id, directory)
+  if (!listing.ok) {
+    if (command === 'open' && listing.error.code === 'workspace-file/not-found')
+      return { root, environments: [] }
+    throw new Error(listing.error.message)
+  }
+  if (listing.value.truncated || listing.value.path !== directory)
+    throw new Error('环境目录不完整或指向其他位置。')
+  try {
+    const project = await parseProject(
+      listing.value.entries.map((entry) => entry.name),
+      async (file) => {
+        const path = directory + '/' + file
+        const reply = await files.read(id, path, {})
+        if (!reply.ok) throw new Error(reply.error.message)
+        if (
+          !reply.value.eof ||
+          !insideWorkspace(root, reply.value.absolutePath, path)
+        )
+          throw new Error('配置文件不完整或路径异常。')
+        return reply.value.text
+      },
+    )
+    return { root, ...project }
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new Error('项目配置格式有误，请检查 JSON 文件。', { cause: error })
+    throw error
+  }
+}

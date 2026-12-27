@@ -1,0 +1,73 @@
+{
+  "name": "@caserelay/dsh-plugin-caserelay",
+  "version": "0.1.0-alpha.1",
+  "description": "CaseRelay project workspace and Ego Lite connection check for DeepSeek Harness",
+  "license": "MIT",
+  "type": "module",
+  "repository": "github:caserelay/dsh-plugin-caserelay",
+  "engines": {
+    "dsh": "0.3.0-rc.5"
+  },
+  "exports": {
+    ".": "./dist/host.js",
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "dist",
+    "cordis.patch.yml",
+    "locale",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-primitives"
+      ]
+    }
+  },
+  "scripts": {
+    "dev": "pnpm typecheck && tsx scripts/dev.ts",
+    "build": "pnpm typecheck && vite build",
+    "test": "tsx --test tests/*/*.test.ts",
+    "test:unit": "tsx --test tests/unit/*.test.ts",
+    "test:bundle": "tsx --test tests/bundle/*.test.ts",
+    "prepack": "pnpm build",
+    "release": "npm run prepack && changelogen --release && npm publish && git push --follow-tags",
+    "lint": "eslint . --max-warnings=0",
+    "format": "eslint . --fix --fix-type layout",
+    "typecheck": "tsc --noEmit",
+    "check": "pnpm lint && pnpm build && pnpm test",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.5",
+    "@eslint/js": "^10.0.1",
+    "@types/node": "22.20.8",
+    "@types/react": "^19.0.0",
+    "changelogen": "^0.6.2",
+    "cz-conventional-changelog": "^6.1.3",
+    "eslint": "^10.17.0",
+    "eslint-plugin-format": "^2.0.1",
+    "execa": "^10.2.1",
+    "husky": "^9.1.7",
+    "jiti": "^2.7.0",
+    "lint-staged": "^17.7.1",
+    "react": "^19.3.1",
+    "sass": "1.109.0",
+    "tsx": "^4",
+    "typescript": "5.8.3",
+    "typescript-eslint": "^8.76.0",
+    "vite": "8.4.4"
+  }
+}
