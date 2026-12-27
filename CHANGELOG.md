@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.1.2
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.1.1...v0.1.2)
+
+### 🚀 Enhancements
+
+- 支持从 Jira 和 PRD 生成用例、批量验收与断点续跑 ([d4b159c](https://github.com/caserelay/dsh-plugin-caserelay/commit/d4b159c))
+
+### ❤️ Contributors
+
+- Yisibell ([@yisibell](https://github.com/yisibell))
+
 ## v0.1.1
 
 [compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.1.0...v0.1.1)
