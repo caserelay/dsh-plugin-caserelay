@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v0.1.1
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.1.0...v0.1.1)
+
+### 🏡 Chore
+
+- Add publishConfig ([3662671](https://github.com/caserelay/dsh-plugin-caserelay/commit/3662671))
+
+### ❤️ Contributors
+
+- Yisibell ([@yisibell](https://github.com/yisibell))
+
 ## v0.1.0
 
 
