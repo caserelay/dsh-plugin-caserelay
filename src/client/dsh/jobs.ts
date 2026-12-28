@@ -1,6 +1,10 @@
 import { jobsFolder, parseJob, receiptsFolder } from '@/shared/jobs'
 import { reportId } from '@/shared/reports'
-import { insideWorkspace, runProjectCommand } from '@/client/dsh/project'
+import {
+  insideWorkspace,
+  runProjectCommand,
+  workspaceLocation,
+} from '@/client/dsh/project'
 import type { ClientContext } from '@/types/dsh/client'
 import type { Job } from '@/types/jobs'
 
@@ -10,7 +14,11 @@ export function jobStore(ctx: ClientContext, sessionId: string) {
     if (!reportId.test(id)) throw new Error('无效任务编号。')
     const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
     const path = folder + '/' + id + '.json'
-    const reply = await files.readBytes(sessionId, path, {})
+    const reply = await files.readBytes(
+      sessionId,
+      workspaceLocation(root, path),
+      {},
+    )
     if (!reply.ok && reply.error.code === 'workspace-file/not-found') return
     if (
       !reply.ok ||
@@ -24,7 +32,11 @@ export function jobStore(ctx: ClientContext, sessionId: string) {
   }
   return {
     async load() {
-      const list = await files.list(sessionId, jobsFolder)
+      const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+      const list = await files.list(
+        sessionId,
+        workspaceLocation(root, jobsFolder),
+      )
       const jobs: Job[] = []
       const errors: string[] = []
       if (!list.ok && list.error.code === 'workspace-file/not-found')

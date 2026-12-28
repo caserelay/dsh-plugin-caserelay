@@ -32,6 +32,16 @@ export default defineConfig({
           fileName: () => 'client.js',
         },
         rolldownOptions: {
+          // DSH 的 Client 只运行在浏览器中，React Router 不需要再标记客户端边界。
+          onwarn(warning, warn) {
+            if (
+              warning.code === 'MODULE_LEVEL_DIRECTIVE' &&
+              warning.message.includes('"use client"') &&
+              /[/\\]react-router[/\\]/.test(warning.message)
+            )
+              return
+            warn(warning)
+          },
           external: [
             'react',
             'react/jsx-runtime',

@@ -5,9 +5,6 @@
   "license": "MIT",
   "type": "module",
   "repository": "github:caserelay/dsh-plugin-caserelay",
-  "engines": {
-    "dsh": "0.3.0-rc.5"
-  },
   "exports": {
     ".": "./dist/host.js",
     "./client": "./dist/client.js",
@@ -53,11 +50,13 @@
     "prepare": "husky"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-api-workspace-files": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.5",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.5",
+    "@deepseek-ai/dsh": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-api-session-controller": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-api-workspace-files": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-client-ui-primitives": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-session": "0.4.0-rc.1",
     "@eslint/js": "^10.0.1",
+    "@types/minimist": "^1.2.5",
     "@types/node": "22.20.8",
     "@types/react": "^19.0.0",
     "changelogen": "^0.6.2",
@@ -68,6 +67,7 @@
     "husky": "^9.1.7",
     "jiti": "^2.7.0",
     "lint-staged": "^17.7.1",
+    "minimist": "^1.2.8",
     "react": "^19.3.1",
     "react-router": "7",
     "sass": "1.109.0",
@@ -79,5 +79,10 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1",
+    "node": ">=24.24.0"
+  },
+  "packageManager": "pnpm@12.31.0"
 }

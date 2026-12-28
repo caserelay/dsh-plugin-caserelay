@@ -5,7 +5,7 @@ import {
   readCase,
   validFolder,
 } from '@/shared/cases'
-import { insideWorkspace } from '@/client/dsh/project'
+import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
 import type { CaseFields, CaseItem, SaveCaseRequest } from '@/types/cases'
 import type { ClientContext } from '@/types/dsh/client'
 
@@ -23,7 +23,7 @@ export function caseStore(
     const errors: string[] = []
     async function visit(folder: string, levels: RegExp[]) {
       const path = 'docs/cases/' + folder
-      const list = await files.list(id, path)
+      const list = await files.list(id, workspaceLocation(root, path))
       if (!list.ok) {
         if (list.error.code === 'workspace-file/not-found') return
         throw new Error(list.error.message)
@@ -57,7 +57,11 @@ export function caseStore(
     async function read(path: string) {
       try {
         const relative = 'docs/cases/' + path
-        const reply = await files.readBytes(id, relative, {})
+        const reply = await files.readBytes(
+          id,
+          workspaceLocation(root, relative),
+          {},
+        )
         if (
           !reply.ok ||
           !reply.value.eof ||

@@ -1,6 +1,6 @@
 import { jobStore } from '@/client/dsh/jobs'
 import { reportStore } from '@/client/dsh/reports'
-import { insideWorkspace } from '@/client/dsh/project'
+import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
 import { evidenceDir, evidenceSteps, readScreenshot } from '@/client/dsh/probe'
 import type { ClientContext } from '@/types/dsh/client'
 import type { CheckSession } from '@/types/execution'
@@ -54,7 +54,11 @@ export function createSessionStore(ctx: ClientContext) {
       async steps(id: string, count: number) {
         if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
         const path = evidenceDir(id)
-        const response = await ctx.remote.workspaceFiles.list(sessionId, path)
+        const root = list.getSnapshot().byId[sessionId]?.cwd
+        const response = await ctx.remote.workspaceFiles.list(
+          sessionId,
+          workspaceLocation(root, path),
+        )
         if (!response.ok && response.error.code === 'workspace-file/not-found')
           return undefined
         if (
@@ -69,9 +73,10 @@ export function createSessionStore(ctx: ClientContext) {
         if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
         const files = ctx.remote.workspaceFiles
         if (!files.changes) return
+        const root = list.getSnapshot().byId[sessionId]?.cwd
         for await (const frame of files.changes(
           sessionId,
-          evidenceDir(id),
+          workspaceLocation(root, evidenceDir(id)),
           signal,
         )) {
           if (signal.aborted) return
@@ -93,7 +98,7 @@ export function createSessionStore(ctx: ClientContext) {
             paths.map(async ([path, version]) => {
               const result = await ctx.remote.workspaceFiles.stat(
                 sessionId,
-                path,
+                workspaceLocation(root, path),
               )
               if (
                 !root ||

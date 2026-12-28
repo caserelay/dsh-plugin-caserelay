@@ -1,0 +1,16 @@
+preferOffline: true
+# 不为单个压缩包的下载速度刷屏，仍保留失败、重试和安全检查。
+fetchMinSpeedKiBps: 0
+
+# DSH 的 OpenTelemetry SDK 2.11 要求 API 版本低于 1.10。
+overrides:
+  "@deepseek-ai/dsh-otel@0.4.0-rc.1>@opentelemetry/api": 1.9.1
+
+allowBuilds:
+  # 安装终端原生组件，并恢复 Unix 平台 spawn-helper 的执行权限。
+  "@deepseek-ai/dsh-subprocess-local": true
+  node-pty: true
+  "@parcel/watcher": false
+  esbuild: false
+  koffi: false
+  protobufjs: false

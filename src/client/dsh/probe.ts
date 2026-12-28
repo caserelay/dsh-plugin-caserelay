@@ -4,7 +4,7 @@ import {
   resultInstruction,
   placeholder,
 } from '@/shared/result'
-import { insideWorkspace } from '@/client/dsh/project'
+import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
 import { readToolTurn } from '@/client/dsh/toolTurn'
 import type { ClientContext, FileEntry } from '@/types/dsh/client'
 import type { EventEntry } from '@/types/dsh/events'
@@ -91,7 +91,11 @@ export async function readScreenshot(
   if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
   const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
   const path = evidencePath(id, step)
-  const reply = await ctx.remote.workspaceFiles.readBytes(sessionId, path, {})
+  const reply = await ctx.remote.workspaceFiles.readBytes(
+    sessionId,
+    workspaceLocation(root, path),
+    {},
+  )
   if (!reply.ok) throw new Error('未能读取本次截图，请确认 Agent 已保存文件。')
   const { data, eof, absolutePath } = reply.value
   if (

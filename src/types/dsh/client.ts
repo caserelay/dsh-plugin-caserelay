@@ -8,6 +8,7 @@ import type {
   WorkspaceFileStat,
   WorkspaceFileText,
   WorkspaceFileWatchFrame,
+  WorkspaceLocation,
 } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { EventSource } from '@/types/dsh/events'
 import type { ReactNode } from 'react'
@@ -67,21 +68,24 @@ export interface ClientContext {
       ): Reply<{ result: { kind: string; text?: string } } | undefined>
     }
     workspaceFiles: {
-      stat(id: string, path: string): Reply<WorkspaceFileStat>
-      list(id: string, path: string): Reply<WorkspaceDirectoryListing>
+      stat(id: string, location: WorkspaceLocation): Reply<WorkspaceFileStat>
+      list(
+        id: string,
+        location: WorkspaceLocation,
+      ): Reply<WorkspaceDirectoryListing>
       read(
         id: string,
-        path: string,
+        location: WorkspaceLocation,
         range: WorkspaceFileRange,
       ): Reply<WorkspaceFileText>
       readBytes(
         id: string,
-        path: string,
+        location: WorkspaceLocation,
         options: WorkspaceByteReadOptions,
       ): Reply<WorkspaceFileBytes<Uint8Array<ArrayBuffer>>>
       changes?(
         id: string,
-        path: string,
+        location: WorkspaceLocation,
         signal: AbortSignal,
       ): AsyncIterable<WorkspaceFileWatchFrame>
     }

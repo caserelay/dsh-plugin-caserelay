@@ -10,7 +10,8 @@ import {
   evidencePath,
   evidenceSteps,
 } from '@/client/dsh/probe'
-import { requestProject } from '@/client/dsh/project'
+import { requestProject, workspaceLocation } from '@/client/dsh/project'
+import type { WorkspaceLocation } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { ClientContext } from '@/types/dsh/client'
 import type { RunEvent } from '@/types/dsh/events'
 
@@ -91,23 +92,44 @@ test('rejects screenshots outside this task or with invalid PNG data', async () 
   await assert.rejects(readScreenshot(ctx, 's', id), /无效/)
 })
 
+test('addresses local files with DSH 0.4 absolute workspace locations', () => {
+  assert.deepEqual(workspaceLocation('D:\\测试 目录\\', 'config/env'), {
+    path: 'D:\\测试 目录\\config\\env',
+  })
+  assert.deepEqual(workspaceLocation('/', 'docs/cases'), {
+    path: '/docs/cases',
+  })
+  assert.throws(() => workspaceLocation(undefined, 'docs/cases'))
+  for (const path of [
+    '../outside',
+    'docs/../other',
+    'C:/outside',
+    '/other',
+    '..\\other',
+  ])
+    assert.throws(() => workspaceLocation('/project', path))
+})
+
 test('opens projects without chat commands or reading local overrides', async () => {
   const workspaceFiles = {
-    list: async () => ({
-      ok: true,
-      value: {
-        path: 'config/env',
-        entries: ['default.json', 'development.json', 'local.json'].map(
-          (name) => ({ name }),
-        ),
-      },
-    }),
-    read: async (_: string, path: string) => {
+    list: async (_: string, location: WorkspaceLocation) => {
+      assert.deepEqual(location, { path: '/project/config/env' })
+      return {
+        ok: true,
+        value: {
+          path: 'config/env',
+          entries: ['default.json', 'development.json', 'local.json'].map(
+            (name) => ({ name }),
+          ),
+        },
+      }
+    },
+    read: async (_: string, { path }: WorkspaceLocation) => {
       assert.ok(!path.includes('local'))
       return {
         ok: true,
         value: {
-          absolutePath: '/project/' + path,
+          absolutePath: path,
           eof: true,
           text: JSON.stringify({
             site: 'Demo',
@@ -231,11 +253,11 @@ test('session refuses stale case or environment before sending a task', async ()
     },
     remote: {
       workspaceFiles: {
-        stat: async (_: string, path: string) => ({
+        stat: async (_: string, { path }: WorkspaceLocation) => ({
           ok: true,
           value: {
-            absolutePath: '/project/' + path,
-            version: path === stale ? 'changed' : 'v1',
+            absolutePath: path,
+            version: path === '/project/' + stale ? 'changed' : 'v1',
           },
         }),
       },

@@ -1,5 +1,5 @@
 import { parseReport, reportFolder, reportId } from '@/shared/reports'
-import { insideWorkspace } from '@/client/dsh/project'
+import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
 import type { ClientContext, FileEntry } from '@/types/dsh/client'
 import type { Recording, Report } from '@/types/reports'
 
@@ -38,7 +38,7 @@ export function reportStore(ctx: ClientContext, id: string) {
     async load() {
       const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd ?? ''
       if (!root) throw new Error('请重新打开工作区。')
-      const list = await files.list(id, reportFolder)
+      const list = await files.list(id, workspaceLocation(root, reportFolder))
       const reports: Report[] = []
       const errors: string[] = []
       if (!list.ok) {
@@ -57,7 +57,11 @@ export function reportStore(ctx: ClientContext, id: string) {
       async function read({ name }: Pick<FileEntry, 'name'>) {
         const path = reportFolder + '/' + name
         try {
-          const reply = await files.readBytes(id, path, {})
+          const reply = await files.readBytes(
+            id,
+            workspaceLocation(root, path),
+            {},
+          )
           if (
             !reply.ok ||
             !reply.value.eof ||
