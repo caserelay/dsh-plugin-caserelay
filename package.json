@@ -42,7 +42,7 @@
     "test:unit": "tsx --test tests/unit/*.test.ts",
     "test:bundle": "tsx --test tests/bundle/*.test.ts",
     "prepack": "pnpm build",
-    "release": "npm run prepack && changelogen --release && npm publish && git push --follow-tags",
+    "release": "npm run prepack && changelogen --release --no-github && npm publish && git push --follow-tags",
     "lint": "eslint . --max-warnings=0",
     "format": "eslint . --fix --fix-type layout",
     "typecheck": "tsc --noEmit",
