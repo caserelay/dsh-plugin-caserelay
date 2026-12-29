@@ -1,7 +1,7 @@
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
-import { FolderInput } from '@/client/components/FolderInput'
+import { ChoiceInput } from '@/client/components/ChoiceInput'
 import { FilterMenu } from '@/client/components/FilterMenu'
-import { stageLabels } from '@/client/utils/caseFilters'
+import { stageLabels, textOptions } from '@/client/utils/caseFilters'
 import type { CaseTargetProps } from '@/types/ui/cases'
 
 export function CaseDestination({
@@ -10,13 +10,15 @@ export function CaseDestination({
   change,
   locked,
   busy,
+  children,
 }: CaseTargetProps) {
   const paths = folders.map((folder) => folder.split('/'))
-  const modules = [...new Set(paths.map((parts) => parts[1]))].sort()
-  const features = paths
-    .filter((parts) => parts[1] === target.module && parts[2])
-    .map((parts) => parts[2])
-    .sort()
+  const modules = textOptions(paths.map((parts) => parts[1]))
+  const features = textOptions(
+    paths
+      .filter((parts) => parts[1] === target.module && parts[2])
+      .map((parts) => parts[2]),
+  )
   return (
     <>
       <div className="batch-tools case-stage">
@@ -37,11 +39,13 @@ export function CaseDestination({
             }
           />
         )}
+        {children}
       </div>
       {target.stage === 'regression' && (
         <>
           <div className="case-folders">
-            <FolderInput
+            <ChoiceInput
+              folder
               label="业务模块"
               placeholder="选择或输入，如 tasks"
               disabled={busy}
@@ -49,7 +53,8 @@ export function CaseDestination({
               value={target.module}
               onChange={(module) => change({ ...target, module, feature: '' })}
             />
-            <FolderInput
+            <ChoiceInput
+              folder
               key={target.module}
               label="子功能"
               placeholder="选择或输入，如 edit-title"

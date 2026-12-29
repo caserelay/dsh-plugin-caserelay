@@ -1,5 +1,6 @@
 import type { TaskQueue } from '@/client/tasks/queue'
-import type { BatchScope } from '@/types/batch'
+import type { ReactNode } from 'react'
+import type { caseOptions } from '@/client/utils/caseFilters'
 import type {
   CaseTarget,
   CaseFields,
@@ -12,11 +13,12 @@ import type { Project } from '@/types/project'
 
 export interface CaseReferencesProps {
   item: CaseItem
+  showJira?: boolean
 }
 
 export interface CaseListItemProps {
   item: CaseItem
-  stage: string
+  grouped: boolean
   checked: boolean
   onCheck: (checked: boolean) => void
   onOpen: () => void
@@ -25,24 +27,22 @@ export interface CaseListItemProps {
   onTag: (tag: string) => void
 }
 
+export interface CaseStageListProps {
+  rows: CaseItem[]
+  renderRow: (item: CaseItem) => ReactNode
+  renderGroupAction: (key: string, visible: number) => ReactNode
+}
+
 export interface CaseListPageProps {
+  saveRule: CaseStore['saveRule']
+  stage?: CaseTarget['stage']
   items: CaseItem[]
   errors: string[]
   loading: boolean
   message: string
-  scope?: BatchScope
-  setScope: (next: BatchScope) => void
   edit: (item: CaseItem | 'new') => void
   scrollToTop: () => void
   resetVersion: number
-}
-
-export interface CasePaginationProps {
-  page: number
-  pages: number
-  size: number
-  change: (page: number) => void
-  resize: (size: number) => void
 }
 
 export interface CaseDetailPageProps {
@@ -51,22 +51,28 @@ export interface CaseDetailPageProps {
   project: Project
   session?: CheckSession
   back: () => void
+  backLabel: string
   edit: () => void
   promote: () => void
   related: CaseItem[]
   open: (path: string) => void
 }
 
-export interface FolderInputProps {
+export type CaseOptions = ReturnType<typeof caseOptions>
+
+export interface ChoiceInputProps {
   label: string
   placeholder: string
-  options: string[]
+  options: { id: string; label: string }[]
   value: string
   onChange: (name: string) => void
+  folder?: boolean
+  tags?: { values: string[]; onChange: (tags: string[]) => void }
   disabled?: boolean
 }
 
 export interface CaseTargetProps {
+  children?: ReactNode
   target: CaseTarget
   folders: string[]
   change: (target: CaseTarget) => void
@@ -75,6 +81,7 @@ export interface CaseTargetProps {
 }
 
 export interface CaseEditorPageProps {
+  options: CaseOptions
   folders?: string[]
   copy?: boolean
   item?: CaseItem

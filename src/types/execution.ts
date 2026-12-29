@@ -1,22 +1,30 @@
 import type { jobStore } from '@/client/dsh/jobs'
+import type { BusinessRule } from '@/types/cases'
 import type { Dispatch } from '@/types/jobs'
 import type { reportStore } from '@/client/dsh/reports'
 import type { EventSource } from '@/types/dsh/events'
 import type { Environment } from '@/types/project'
 
 export interface Acceptance {
+  rule?: BusinessRule
   version?: string
   path: string
   environment: Environment
   platform: string
   title?: string
+  extraPrompt?: string
   expected?: string[]
   batch?: { id: string; total: number }
   actions?: string[]
   count: number
 }
 
-export type ProbeResult = {
+export interface ExecutionNotes {
+  preconditionBlocked?: string
+  cleanupIssue?: string
+}
+
+export type ProbeResult = ExecutionNotes & {
   status: 'running' | 'passed' | 'failed' | 'cancelled' | 'unknown' | 'blocked'
   text: string
 }
@@ -33,12 +41,12 @@ export interface ProbeRun {
   total?: number
 }
 
-export interface ProbeState {
+export interface ProbeState extends ExecutionNotes {
   status: ProbeStatus
   text: string
 }
 
-export interface Receipt {
+export interface Receipt extends ExecutionNotes {
   runId: string
   steps: StepResult[]
 }

@@ -50,11 +50,13 @@ export function receiptResult(
   count?: number,
 ): ProbeResult {
   try {
-    const { steps, runId } = parseReceipt(raw, count)
+    const { steps, runId, ...notes } = parseReceipt(raw, count)
     if (runId !== id) throw new Error()
     const status = steps.some((s) => s.status === 'FAIL')
       ? 'failed'
-      : steps.some((s) => s.status === 'BLOCKED')
+      : notes.preconditionBlocked ||
+          notes.cleanupIssue ||
+          steps.some((s) => s.status === 'BLOCKED')
         ? 'blocked'
         : 'passed'
     const result =
@@ -71,7 +73,7 @@ export function receiptResult(
                 step.actual.replace(/[\r\n]+/g, ' '),
             )
             .join('\n')
-    return { status, text: result }
+    return { status, text: result, ...notes }
   } catch {
     return {
       status: 'unknown',

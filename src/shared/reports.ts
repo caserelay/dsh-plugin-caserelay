@@ -11,6 +11,46 @@ export const outcomes = {
   unknown: '待核实',
 }
 
+export function outcomeLabel(
+  report: Pick<Report, 'status' | 'preconditionBlocked'>,
+) {
+  return report.preconditionBlocked ? '前置条件阻塞' : outcomes[report.status]
+}
+
+export function summarizeOutcomes(
+  rows: readonly { status?: Report['status'] }[],
+  stopped = false,
+) {
+  const counts = { passed: 0, failed: 0, blocked: 0, unknown: 0, cancelled: 0 }
+  let completed = 0
+  for (const { status } of rows) {
+    if (!status) continue
+    counts[status]++
+    completed++
+  }
+  const summary = (Object.keys(counts) as Report['status'][])
+    .filter((key) => key === 'passed' || counts[key])
+    .map((key) => outcomes[key] + ' ' + counts[key])
+  if (stopped && completed < rows.length)
+    summary.push('未执行 ' + (rows.length - completed))
+  const tone = counts.failed
+    ? 'danger'
+    : counts.blocked || counts.unknown
+      ? 'warning'
+      : stopped || counts.cancelled
+        ? 'neutral'
+        : completed && completed === rows.length
+          ? 'success'
+          : 'info'
+  return { completed, summary: summary.join(' · '), tone } as const
+}
+
+export function reportsForCase(reports: Record<string, Report>, path: string) {
+  return Object.values(reports)
+    .filter((report) => report.path === path)
+    .sort((a, b) => b.started - a.started)
+}
+
 export function parseReport(input: unknown): Report {
   const r = input as Report
   const invalid = () => {
@@ -53,6 +93,32 @@ export function parseReport(input: unknown): Report {
     (r.status === 'passed' && r.available.length !== r.actions.length)
   )
     return invalid()
+  const { preconditionBlocked, cleanupIssue } = r
+  for (const message of [preconditionBlocked, cleanupIssue]) {
+    if (
+      message !== undefined &&
+      (typeof message !== 'string' || !message.trim())
+    )
+      return invalid()
+  }
+  if (
+    preconditionBlocked &&
+    (r.status !== 'blocked' ||
+      r.text.trim() ||
+      r.available.some((n) => n !== 1))
+  )
+    return invalid()
+  if (cleanupIssue && r.status !== 'blocked' && r.status !== 'failed')
+    return invalid()
+
+  // 旧回执可能把前置阻塞重复写给每一步。只识别明确说明尚未操作的现场。
+  const initial =
+    r.status === 'blocked' && r.available.every((n) => n === 1)
+      ? r.text.match(
+          /^1\. BLOCKED ([^\r\n]*前置条件[^\r\n]*未执行任何(?:用例)?操作[^\r\n]*)(?:\r?\n\d+\. BLOCKED [^\r\n]+)*$/,
+        )?.[1]
+      : undefined
+  const reason = preconditionBlocked || initial
   return {
     id: r.id,
     batch: r.batch,
@@ -63,7 +129,9 @@ export function parseReport(input: unknown): Report {
     environment: r.environment,
     platform: r.platform,
     status: r.status,
-    text: r.text,
+    text: reason ? '' : r.text,
+    ...(reason && { preconditionBlocked: reason }),
+    ...(cleanupIssue && { cleanupIssue }),
     actions: r.actions,
     expected: r.expected,
     available: r.available,

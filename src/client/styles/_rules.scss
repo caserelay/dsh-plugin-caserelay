@@ -1,0 +1,92 @@
+.caserelay-panel {
+  .rule-action[data-configured="true"] {
+    color: var(--case-link);
+    &::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      border-radius: 50%;
+    }
+  }
+  .rule-preview {
+    margin: 10px 0;
+    overflow-wrap: anywhere;
+    min-width: 0;
+    .rule-content {
+      margin: 8px 0 4px;
+      padding-inline-start: 14px;
+      border-inline-start: 2px solid var(--dsw-alias-border-l4);
+      color: var(--dsw-alias-label-primary);
+      line-height: 1.7;
+    }
+    .case-disclosure {
+      margin: 0;
+    }
+  }
+  .batch-settings .rule-preview {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .case-group > header .rule-action {
+    flex: none;
+  }
+  @container (max-width: 510px) {
+    .case-group > header strong:has(~ .rule-action) {
+      flex-basis: 100%;
+    }
+  }
+}
+.caserelay-rule-editor[role="dialog"] {
+  width: min(640px, calc(100vw - 32px));
+  max-width: 100%;
+  .clear-rule {
+    color: var(--dsw-alias-state-error-primary, #c64343);
+    margin-inline-end: auto;
+  }
+  .rule-form {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    > code,
+    .rule-tools {
+      font-size: 13px;
+      color: var(--dsw-alias-label-secondary);
+    }
+    .rule-tools {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+    }
+    section {
+      min-height: 140px;
+      h3 {
+        margin: 0 0 12px;
+      }
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      min-width: 0;
+    }
+    textarea {
+      box-sizing: border-box;
+      width: 100%;
+      resize: vertical;
+      border-radius: 8px;
+      padding: 10px;
+      color: inherit;
+      background: transparent;
+      font: inherit;
+      border: 1px solid var(--dsw-alias-border-l3);
+    }
+    [role="alert"] {
+      color: var(--dsw-alias-state-error-primary, #c64343);
+    }
+  }
+}

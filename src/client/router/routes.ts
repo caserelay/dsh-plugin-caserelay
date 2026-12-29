@@ -3,6 +3,8 @@ import type { Page } from '@/types/ui/routes'
 
 export const paths = {
   cases: '/cases',
+  jira: '/cases/jira',
+  regression: '/cases/regression',
   generate: '/cases/generate',
   create: '/cases/new',
   detail: '/cases/detail/*',
@@ -24,6 +26,10 @@ const routes = (Object.keys(paths) as Page[]).map((id) => ({
 export function matchPage(pathname: string) {
   const match = matchRoutes(routes, pathname)?.[0]
   return { page: match?.route.id, casePath: match?.params['*'] }
+}
+
+export function caseListPage(page: Page | undefined) {
+  if (page === 'cases' || page === 'jira' || page === 'regression') return page
 }
 
 export const detailRoute = (path: string) =>

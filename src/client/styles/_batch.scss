@@ -1,0 +1,192 @@
+.caserelay-panel .batch-view {
+  --batch-border: 1px solid var(--dsw-alias-border-l4);
+  --batch-padding: clamp(12px, 2cqw, 20px);
+
+  h1 {
+    font-size: clamp(22px, 3cqw, 28px);
+    line-height: 1.4;
+  }
+  h2 {
+    margin: 0;
+    font-size: 16px;
+  }
+  .batch-scope,
+  .batch-settings,
+  .batch-target,
+  .batch-counts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    font-size: 13px;
+  }
+  .batch-scope,
+  .batch-target,
+  .batch-reason,
+  .batch-row small,
+  .batch-counts,
+  [role="status"] {
+    color: var(--dsw-alias-label-secondary);
+  }
+  .batch-scope {
+    margin-top: 8px;
+  }
+  .batch-settings {
+    margin: 18px 0 26px;
+    border: var(--batch-border);
+    border-radius: 12px;
+    padding: 14px var(--batch-padding);
+    background: color-mix(in srgb, var(--case-link) 4%, transparent);
+    .batch-tools {
+      padding: 0;
+      b {
+        color: var(--dsw-alias-label-secondary);
+        font-weight: 500;
+      }
+    }
+    .batch-target {
+      margin-inline-start: auto;
+      gap: 6px;
+      flex-wrap: nowrap;
+      svg {
+        flex: none;
+      }
+    }
+    [role="tabpanel"] {
+      order: 1;
+      flex: 1 0 100%;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: start;
+      margin-top: 6px;
+      padding-top: 10px;
+      border-top: var(--batch-border);
+    }
+    .case-disclosure {
+      min-width: 0;
+      margin: 6px 0 0;
+    }
+    .task-text {
+      border-inline-start: 2px solid var(--dsw-alias-border-l4);
+      padding-inline-start: 12px;
+      margin: 10px 0 0;
+      line-height: 1.75;
+    }
+    [role="status"],
+    [role="alert"] {
+      grid-column: 1 / -1;
+      text-align: right;
+    }
+  }
+  .batch-plan {
+    border: var(--batch-border);
+    border-radius: 12px;
+    overflow: hidden;
+    header {
+      padding: 12px var(--batch-padding);
+      background: color-mix(in srgb, currentColor 3%, transparent);
+    }
+    h2 span {
+      margin-inline-start: 6px;
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--dsw-alias-label-secondary);
+    }
+    ol {
+      list-style: none;
+      counter-reset: batch-position;
+      margin: 0;
+      padding: 0;
+    }
+  }
+  .batch-counts {
+    font-variant-numeric: tabular-nums;
+    strong {
+      margin-inline-start: 2px;
+      color: var(--dsw-alias-label-primary);
+    }
+    span::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin: 0 6px 1px 0;
+      border-radius: 50%;
+      background: var(--dsw-alias-label-tertiary);
+    }
+    span:first-child::before {
+      background: var(--case-link);
+    }
+  }
+  .batch-row {
+    display: grid;
+    grid-template-areas: "index title reason status" "index path reason status";
+    grid-template-columns: auto minmax(0, 1fr) fit-content(36%) auto;
+    align-items: center;
+    column-gap: 14px;
+    padding: 14px var(--batch-padding);
+    border-top: var(--batch-border);
+    counter-increment: batch-position;
+    &::before {
+      content: counter(batch-position, decimal-leading-zero);
+      grid-area: index;
+      color: var(--dsw-alias-label-tertiary);
+      font-size: 13px;
+      font-variant-numeric: tabular-nums;
+    }
+    strong {
+      grid-area: title;
+      font-weight: 600;
+    }
+    small {
+      grid-area: path;
+      margin-top: 3px;
+      font-size: 13px;
+    }
+    .batch-reason {
+      grid-area: reason;
+      font-size: 13px;
+      text-align: right;
+    }
+    [data-tone] {
+      grid-area: status;
+      justify-self: end;
+    }
+  }
+  @container (max-width: 830px) {
+    .batch-settings .batch-target {
+      width: 100%;
+      margin: 4px 0 0;
+    }
+  }
+  @container (max-width: 650px) {
+    .batch-settings h2 {
+      width: 100%;
+    }
+    .batch-row {
+      grid-template-areas: "index title status" ". path path" ". reason reason";
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: baseline;
+      column-gap: 10px;
+      .batch-reason {
+        text-align: left;
+        margin-top: 4px;
+      }
+    }
+  }
+  @container (max-width: 480px) {
+    .batch-settings {
+      [role="tabpanel"] {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .batch-tools {
+        width: 100%;
+      }
+      .case-disclosure {
+        margin: 0;
+      }
+    }
+  }
+}

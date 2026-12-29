@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { matchPath } from 'react-router'
 import {
+  caseListPage,
   paths,
   matchPage,
   detailRoute,
@@ -22,6 +23,18 @@ test('detail and edit routes preserve the entire case path', () => {
     })
   }
 })
+test('全部用例与两个阶段有各自的列表入口，详情和编辑页不改变来源列表', () => {
+  assert.equal(caseListPage(matchPage('/cases').page), 'cases')
+  assert.equal(caseListPage(matchPage('/cases/jira').page), 'jira')
+  assert.equal(caseListPage(matchPage('/cases/regression').page), 'regression')
+  assert.equal(
+    caseListPage(matchPage(detailRoute('jira/QA-1/CASE-0001.md')).page),
+    undefined,
+  )
+  assert.equal(caseListPage('edit'), undefined)
+  assert.equal(caseListPage('batch'), undefined)
+})
+
 test('list, new draft and batch routes are distinct from case paths', () => {
   for (const path of ['/cases', '/cases/new', '/cases/batch']) {
     assert.equal(matchPath(paths.detail, path), null)

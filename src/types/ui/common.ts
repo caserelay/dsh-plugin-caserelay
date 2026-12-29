@@ -1,5 +1,27 @@
 import type { ReactNode } from 'react'
 
+interface PageControlsProps {
+  label: string
+  page: number
+  pages: number
+  change: (page: number) => void
+}
+
+export interface PaginationProps extends PageControlsProps {
+  unit: '条' | '批'
+  size: number
+  resize: (size: number) => void
+}
+
+export interface PageSummaryProps extends PageControlsProps {
+  first: number
+  last: number
+  count: string
+  loading: boolean
+  clear?: () => void
+  message?: string
+}
+
 export type FilterMenuProps = {
   label: string
   clearable?: boolean
@@ -21,6 +43,8 @@ export type FilterMenuProps = {
 
 export interface DisclosureProps {
   title: string
+  disabled?: boolean
+  defaultOpen?: boolean
   icon?: ReactNode
   children: ReactNode
 }
@@ -30,8 +54,9 @@ export interface CaseMarkdownProps {
 }
 
 export interface ScreenshotProps {
-  src: string
+  src: string | undefined
   alt: string
-  onOpen?: () => void
+  error?: boolean
   onError?: () => void
+  renderPreview?: (picture: ReactNode, close: () => void) => ReactNode
 }

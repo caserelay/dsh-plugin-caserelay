@@ -1,4 +1,4 @@
-import { verifySteps } from '@/client/utils/evidence'
+import { stepPlan, verifySteps } from '@/client/utils/evidence'
 import type { CheckSession, ProbeResult } from '@/types/execution'
 import type { Recording, Report } from '@/types/reports'
 
@@ -8,14 +8,17 @@ export async function recordResult(
   answer: ProbeResult,
 ) {
   const { id, started, task } = run
+  const { preconditionBlocked, cleanupIssue } = answer
+  const { reached } = stepPlan(answer.text, task.count, preconditionBlocked)
+  // 前置检查受阻时 1.png 只用来记录现场，不计入步骤截图。
   const checked = await verifySteps(
-    task.count,
+    preconditionBlocked ? 1 : reached,
     (step) => session.screenshot(id, step),
     () => false,
   )
   let saved: Report | undefined
   const warnings: string[] = []
-  if (checked.missing.length)
+  if (!preconditionBlocked && checked.missing.length)
     warnings.push('未取得可读截图的步骤：' + checked.missing.join('、'))
   const status =
     answer.status === 'passed' && checked.missing.length
@@ -34,6 +37,8 @@ export async function recordResult(
         platform: task.platform,
         status,
         text: answer.text,
+        ...(preconditionBlocked && { preconditionBlocked }),
+        ...(cleanupIssue && { cleanupIssue }),
         actions: task.actions,
         expected: task.expected,
         available: checked.available,

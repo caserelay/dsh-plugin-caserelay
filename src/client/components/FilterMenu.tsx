@@ -39,6 +39,8 @@ export function FilterMenu(props: FilterMenuProps) {
       open={open}
       align="start"
       portal
+      minWidthFromAnchor
+      listClassName="caserelay-field-menu"
       className={clearable ? 'filter-clearable' : undefined}
       anchor={
         <>

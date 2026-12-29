@@ -10,6 +10,7 @@ import {
 import { dirname, join } from 'node:path'
 import { demoFolder } from '@/shared/demo'
 import samples from '@/host/examples/todomvc.json'
+import rules from '@/host/examples/rules.json'
 
 const marker = '.caserelay-todomvc'
 const signature = 'CaseRelay TodoMVC v1\n'
@@ -48,10 +49,12 @@ export async function prepareDemo(root: string) {
         join(config, env + '.json'),
         JSON.stringify({ baseURL }, null, 2) + '\n',
       )
-    for (const [path, body] of Object.entries(samples)) {
-      const file = join(temp, 'docs', 'cases', path)
-      await mkdir(dirname(file), { recursive: true })
-      await writeFile(file, body)
+    for (const [folder, files] of Object.entries({ cases: samples, rules })) {
+      for (const [path, body] of Object.entries(files)) {
+        const file = join(temp, 'docs', folder, path)
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(file, body)
+      }
     }
     await writeFile(join(temp, marker), signature)
     await rename(temp, target)

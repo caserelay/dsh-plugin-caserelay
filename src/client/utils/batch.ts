@@ -1,24 +1,43 @@
-import { jiraPattern } from '@/shared/cases'
 import { complete, parseSteps } from '@/shared/steps'
 import { targets } from '@/client/dsh/acceptance'
+import { caseDirectory, groupByDirectory } from '@/client/utils/caseFilters'
 import type { BatchRow } from '@/types/batch'
-import type { CaseItem } from '@/types/cases'
+import type { CaseItem, CaseTarget } from '@/types/cases'
 import type { Project } from '@/types/project'
 
-export function ticketScope(items: CaseItem[], query: string) {
-  const key = query.trim().toUpperCase()
-  if (!jiraPattern.test(key)) return
-  const cases = items.filter((item) =>
-    item.path.startsWith('jira/' + key + '/'),
+// 先按完整目录分组，执行范围不随筛选、分页或手动勾选变化。
+export function createGroupLookup(
+  items: CaseItem[],
+  errors: string[],
+  stage: CaseTarget['stage'],
+) {
+  const prefix = stage + '/'
+  const groups = groupByDirectory(
+    items.filter((i) => i.path.startsWith(prefix)),
   )
-  if (!cases.length) return
-  return {
-    key,
-    cases,
-    linked: items.filter(
-      (item) =>
-        item.path.startsWith('regression/') && item.jira.toUpperCase() === key,
-    ),
+  const linked = new Map<string, CaseItem[]>()
+  if (stage === 'jira') {
+    for (const item of items) {
+      if (!item.path.startsWith('regression/') || !item.jira) continue
+      const key = item.jira.toUpperCase()
+      const rows = linked.get(key)
+      if (rows) rows.push(item)
+      else linked.set(key, [item])
+    }
+  }
+  const incomplete = new Set(
+    errors.filter((e) => e.startsWith(prefix)).map(caseDirectory),
+  )
+  return (query: string) => {
+    const key = stage === 'jira' ? query.trim().toUpperCase() : query
+    const cases = groups.get(key)
+    if (!cases) return
+    return {
+      key,
+      cases,
+      linked: linked.get(key),
+      incomplete: incomplete.has(key),
+    }
   }
 }
 
@@ -42,6 +61,7 @@ export function planBatch(
   platform: string,
 ): BatchRow[] {
   return items.map((item) => {
+    if (item.ruleError) return { item, reason: item.ruleError }
     const environment = targets(item, project).find((env) => env.name === name)
     if (!environment) return { item, reason: '不适用该环境' }
     if (item.platforms.length && !item.platforms.includes(platform))
@@ -53,6 +73,7 @@ export function planBatch(
       item,
       task: {
         path: item.path,
+        ...(item.rule && { rule: item.rule }),
         version: item.version,
         environment,
         platform,

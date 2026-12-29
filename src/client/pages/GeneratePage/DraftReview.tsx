@@ -21,13 +21,14 @@ function Preview({ fields }: DraftPreviewProps) {
           .filter(Boolean)
           .join(' · ')}
       </p>
-      <p>{fields.summary}</p>
+      <p className="draft-summary">{fields.summary}</p>
       <CaseMarkdown text={fields.body.trim()} />
     </div>
   )
 }
 
 export function DraftReview({
+  options,
   proposal,
   store,
   saved,
@@ -102,7 +103,7 @@ export function DraftReview({
   }
 
   async function openPlan() {
-    if (!plan || busy) return
+    if (busy) return
     setBusy(true)
     setError('')
     try {
@@ -131,6 +132,7 @@ export function DraftReview({
     const row = rows[editing]
     return (
       <CaseEditorPage
+        options={options}
         item={row.original}
         store={store}
         close={() => setEditing(undefined)}
@@ -234,7 +236,7 @@ export function DraftReview({
         {!!done.length && (
           <Button
             variant="outline"
-            disabled={!plan || busy}
+            disabled={busy}
             onClick={() => void openPlan()}
           >
             制定执行计划（{done.length}）

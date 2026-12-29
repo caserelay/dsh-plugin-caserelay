@@ -1,31 +1,30 @@
 import { CaseListItem } from '@/client/pages/CaseListPage/CaseListItem'
+import { CaseStageList } from '@/client/pages/CaseListPage/CaseStageList'
+import { RuleEditor } from '@/client/pages/CaseListPage/RuleEditor'
 import {
+  catalogCases,
   filterCases,
-  newestFirst,
   stageLabels,
-  stageOf,
 } from '@/client/utils/caseFilters'
 import { platformOptions } from '@/shared/cases'
 import { Disclosure } from '@/client/components/Disclosure'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { paths, detailRoute } from '@/client/router/routes'
-import { ticketScope, toggleCases } from '@/client/utils/batch'
-import { CasePagination } from '@/client/pages/CaseListPage/CasePagination'
+import { createGroupLookup, toggleCases } from '@/client/utils/batch'
+import { Pagination, PageSummary } from '@/client/components/Pagination'
 import { paginate } from '@/client/utils/pagination'
 import { FilterMenu } from '@/client/components/FilterMenu'
 import {
   Checkbox,
   Button,
   Input,
-  Tag,
+  IconPlayOutlineRegular,
   IconSearchOutlineRegular,
   IconPlusOutlineRegular,
-  IconChevronLeftOutlineRegular,
-  IconChevronRightOutlineRegular,
-  StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState, useEffect, useMemo } from 'react'
 import type { CaseListPageProps } from '@/types/ui/cases'
+import type { CaseItem } from '@/types/cases'
 
 const stageFilters = Object.entries(stageLabels).map(([id, label]) => ({
   id,
@@ -37,17 +36,18 @@ const platformFilters = platformOptions.map((id) => ({
 }))
 
 export function CaseListPage({
+  saveRule,
+  stage,
   items,
   errors,
   loading,
   message,
-  scope,
-  setScope,
   edit,
   scrollToTop,
   resetVersion,
 }: CaseListPageProps) {
-  const { navigate } = useProjectRouter()
+  const { navigate, openBatch } = useProjectRouter()
+  const [editingRule, editRule] = useState<CaseItem>()
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
   function changePage(next: number) {
@@ -77,7 +77,12 @@ export function CaseListPage({
       (old) => new Set(items.filter((i) => old.has(i.path)).map((i) => i.path)),
     )
   }, [items])
-  const ordered = useMemo(() => [...items].sort(newestFirst), [items])
+  const ordered = useMemo(() => catalogCases(items, stage), [items, stage])
+  const visibleErrors = stage
+    ? errors.filter(
+        (e) => !e.startsWith(stage === 'jira' ? 'regression/' : 'jira/'),
+      )
+    : errors
   const { matches, categoryOptions, tagOptions } = filterCases(ordered, {
     query,
     stages,
@@ -86,11 +91,14 @@ export function CaseListPage({
     tags,
   })
   const { page, pages, rows, first, last } = paginate(matches, requested, size)
-  const ticket = ticketScope(items, query)
+  const navigation = { label: '用例', page, pages, change: changePage }
+  const groupStage = stage ?? 'jira'
+  const findGroup = useMemo(
+    () => createGroupLookup(items, errors, groupStage),
+    [items, errors, groupStage],
+  )
   const chosen = items.filter((item) => checked.has(item.path))
   const onPage = rows.filter((item) => checked.has(item.path)).length
-  const incomplete =
-    ticket && errors.some((e) => e.startsWith('jira/' + ticket.key + '/'))
   const filtered = Boolean(
     query ||
     categories.length ||
@@ -98,10 +106,91 @@ export function CaseListPage({
     stages.length ||
     platforms.length,
   )
+  function renderGroupAction(key: string, visible?: number) {
+    const group = findGroup(key)
+    if (!group) return null
+    const action = groupStage === 'jira' ? '执行整单' : '执行整组'
+    const title = action + ' ' + group.key
+    const total = group.cases.length
+    const item = group.cases[0]
+    const label = title + '（' + total + '）'
+    return (
+      <>
+        {visible !== undefined && !group.incomplete && (
+          <span>
+            {visible < total ? `本页 ${visible} / ${total} 条` : `${total} 条`}
+          </span>
+        )}
+        {visible !== undefined && (
+          <Button
+            size="sm"
+            className="rule-action"
+            data-configured={!!item.rule}
+            aria-label={'业务规则 ' + group.key}
+            title={item.rule?.title ?? '添加业务规则'}
+            onClick={() => editRule(item)}
+          >
+            业务规则
+          </Button>
+        )}
+        {item.ruleError && (
+          <span className="group-warning">业务规则读取异常</span>
+        )}
+        {group.incomplete && (
+          <span className="group-warning">有用例读取异常，请先修复。</span>
+        )}
+        <Button
+          size="sm"
+          variant={visible === undefined ? 'primary' : 'outline'}
+          icon={<IconPlayOutlineRegular />}
+          aria-label={label}
+          disabled={group.incomplete || !!item.ruleError}
+          onClick={() =>
+            openBatch({
+              title,
+              groupStage,
+              items: group.cases,
+              linked: group.linked,
+            })
+          }
+        >
+          {visible === undefined ? label : action}
+        </Button>
+      </>
+    )
+  }
+  function renderRow(item: CaseItem) {
+    return (
+      <CaseListItem
+        key={item.path}
+        item={item}
+        grouped={!!stage}
+        checked={checked.has(item.path)}
+        onCheck={(v) => setChecked((old) => toggleCases(old, [item], v))}
+        onOpen={() => navigate(detailRoute(item.path))}
+        onEdit={() => edit(item)}
+        onCategory={(category) => {
+          setCategories([category])
+          changePage(1)
+        }}
+        onTag={(tag) => {
+          setTags([tag])
+          changePage(1)
+        }}
+      />
+    )
+  }
   return (
     <section className="case-library">
+      {editingRule && (
+        <RuleEditor
+          item={editingRule}
+          save={saveRule}
+          close={() => editRule(undefined)}
+        />
+      )}
       <header className="case-toolbar">
-        <h1>全部用例</h1>
+        <h1>{stage ? stageLabels[stage] + '用例' : '全部用例'}</h1>
         <Button
           variant="primary"
           className="new-case"
@@ -114,18 +203,20 @@ export function CaseListPage({
           AI 生成用例
         </Button>
       </header>
-      <div className="case-tools">
+      <div className="case-tools" data-stage={stage}>
         <div className="filters">
-          <FilterMenu
-            multiple
-            label="测试阶段"
-            options={stageFilters}
-            value={stages}
-            onChange={(v) => {
-              setStages(v)
-              setPage(1)
-            }}
-          />
+          {!stage && (
+            <FilterMenu
+              multiple
+              label="测试阶段"
+              options={stageFilters}
+              value={stages}
+              onChange={(v) => {
+                setStages(v)
+                setPage(1)
+              }}
+            />
+          )}
           <FilterMenu
             multiple
             label="适用平台"
@@ -163,7 +254,11 @@ export function CaseListPage({
           className="case-search"
           icon={<IconSearchOutlineRegular />}
           aria-label="搜索用例"
-          placeholder="搜索 Jira、用例号、标题或摘要"
+          placeholder={
+            stage
+              ? '搜索标题、用例或 Jira 编号'
+              : '搜索 Jira、用例号、标题或摘要'
+          }
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -171,51 +266,16 @@ export function CaseListPage({
           }}
         />
       </div>
-      <div className="case-summary">
-        <div role="status" className="case-count">
-          {loading ? (
-            <>
-              <StateDot state="ongoing" />
-              正在读取用例…
-            </>
-          ) : (
-            <>
-              <span>{matches.length} 条用例</span>
-              {pages > 1 && (
-                <span>
-                  显示 {first === last ? first : first + '–' + last} · 第 {page}{' '}
-                  / {pages} 页
-                </span>
-              )}
-            </>
-          )}
-          {filtered && (
-            <Button size="sm" onClick={clearFilters}>
-              清空筛选
-            </Button>
-          )}
-        </div>
-        {message && <Tag tone="success">{message}</Tag>}
-        {!loading && pages > 1 && (
-          <div className="page-buttons">
-            <Button
-              size="sm"
-              aria-label="上一页用例"
-              disabled={page === 1}
-              icon={<IconChevronLeftOutlineRegular />}
-              onClick={() => changePage(page - 1)}
-            />
-            <Button
-              size="sm"
-              aria-label="下一页用例"
-              disabled={page === pages}
-              icon={<IconChevronRightOutlineRegular />}
-              onClick={() => changePage(page + 1)}
-            />
-          </div>
-        )}
-      </div>
-      {!loading && items.length > 0 && (
+      <PageSummary
+        {...navigation}
+        count={matches.length + ' 条用例'}
+        first={first}
+        last={last}
+        loading={loading}
+        clear={filtered ? clearFilters : undefined}
+        message={message}
+      />
+      {!loading && ordered.length > 0 && (
         <div className="batch-tools">
           <Checkbox
             label="本页全选"
@@ -234,11 +294,6 @@ export function CaseListPage({
               全选筛选结果（{matches.length}）
             </Button>
           )}
-          {scope && (
-            <Button size="sm" onClick={() => navigate(paths.batch)}>
-              返回当前批次
-            </Button>
-          )}
           {!!chosen.length && (
             <>
               <Button size="sm" onClick={() => setChecked(new Set())}>
@@ -247,58 +302,34 @@ export function CaseListPage({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={!!scope}
-                onClick={() => setScope({ title: '批量执行', items: chosen })}
+                onClick={() => {
+                  openBatch({ title: '批量执行', items: chosen })
+                  setChecked(new Set())
+                }}
               >
                 批量执行（{chosen.length}）
               </Button>
             </>
           )}
-          {ticket && (
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={incomplete || !!scope}
-              onClick={() =>
-                setScope({
-                  title: '执行整单 ' + ticket.key,
-                  items: ticket.cases,
-                  linked: ticket.linked,
-                })
-              }
-            >
-              执行整单 {ticket.key}（{ticket.cases.length}）
-            </Button>
-          )}
-          {incomplete && <span>工单有用例读取异常，请先修复。</span>}
+          {!stage && renderGroupAction(query)}
         </div>
       )}
-      {errors.length > 0 && (
-        <Disclosure title={'读取异常（' + errors.length + '）'}>
-          {errors.map((e) => (
+      {visibleErrors.length > 0 && (
+        <Disclosure title={'读取异常（' + visibleErrors.length + '）'}>
+          {visibleErrors.map((e) => (
             <p key={e}>{e}</p>
           ))}
         </Disclosure>
       )}
       {!loading &&
-        rows.map((item) => (
-          <CaseListItem
-            key={item.path}
-            item={item}
-            stage={stageLabels[stageOf(item.path)]}
-            checked={checked.has(item.path)}
-            onCheck={(v) => setChecked((old) => toggleCases(old, [item], v))}
-            onOpen={() => navigate(detailRoute(item.path))}
-            onEdit={() => edit(item)}
-            onCategory={(category) => {
-              setCategories([category])
-              changePage(1)
-            }}
-            onTag={(tag) => {
-              setTags([tag])
-              changePage(1)
-            }}
+        (stage ? (
+          <CaseStageList
+            rows={rows}
+            renderRow={renderRow}
+            renderGroupAction={renderGroupAction}
           />
+        ) : (
+          rows.map(renderRow)
         ))}
       {!loading &&
         (!matches.length ? (
@@ -308,11 +339,10 @@ export function CaseListPage({
               : '还没有用例，点击「新建用例」开始。'}
           </div>
         ) : (
-          <CasePagination
-            page={page}
-            pages={pages}
+          <Pagination
+            {...navigation}
+            unit="条"
             size={size}
-            change={changePage}
             resize={(n) => {
               setSize(n)
               changePage(1)

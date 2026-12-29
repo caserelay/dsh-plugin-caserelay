@@ -41,6 +41,7 @@ function fixture() {
   const receipts = new Map<string, unknown>()
   const reports = new Map<string, Report>()
   const sent: string[] = []
+  const prompts: string[] = []
   const cancelled: string[] = []
   const session = {
     sessionId: 's1',
@@ -70,6 +71,7 @@ function fixture() {
       const run = job.rows.find((r) => r.path === task.path)!.run!
       assert.equal(run.requestId, rpc)
       assert.ok(text.includes('[job:' + job.id + ']'))
+      prompts.push(text)
       sent.push(task.path)
       return rpc
     },
@@ -78,8 +80,206 @@ function fixture() {
       return true
     },
   } as unknown as CheckSession
-  return { session, jobs, receipts, reports, sent, cancelled }
+  return { session, jobs, receipts, reports, sent, prompts, cancelled }
 }
+
+test('前置条件阻塞时只读取现场文件，即使没有截图也保留阻塞原因', async (t) => {
+  const { session, jobs, receipts, reports, prompts } = fixture()
+  const seen: (number | undefined)[] = []
+  session.screenshot = async (_, step) => {
+    seen.push(step)
+    throw new Error('无截图')
+  }
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const item = row(1)
+  const task = {
+    ...item.task,
+    count: 3,
+    actions: ['新增', '删除', '再新增'],
+    expected: ['1', '0', '1'],
+  }
+  const id = await queue.start('前置阻塞', 'single', [{ ...item, task }])
+  await flush()
+  const run = jobs.get(id)!.rows[0].run!
+  assert.match(prompts[0], /新 Space 可能共享/)
+  assert.match(prompts[0], /preconditionBlocked/)
+  assert.match(prompts[0], /cleanupIssue/)
+  const reason = '已有记录，无法安全隔离'
+  receipts.set(run.id, {
+    runId: run.id,
+    steps: [],
+    preconditionBlocked: reason,
+  })
+  await queue.reload()
+  await flush()
+  assert.deepEqual(seen, [1])
+  assert.equal(jobs.get(id)!.rows[0].status, 'blocked')
+  assert.equal(reports.get(run.id)?.preconditionBlocked, reason)
+  assert.deepEqual(reports.get(run.id)?.available, [])
+})
+
+test('失败后清理未完成保留失败结论并暂停后续派发', async (t) => {
+  const { session, jobs, receipts, reports, sent } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const id = await queue.start('清理异常', 'batch', [row(1), row(2)])
+  await flush()
+  const run = jobs.get(id)!.rows[0].run!
+  const cleanupIssue = '测试数据未能删除'
+  receipts.set(run.id, {
+    runId: run.id,
+    steps: [{ status: 'FAIL', actual: '数量错误' }],
+    cleanupIssue,
+  })
+  await queue.reload()
+  await flush()
+  assert.equal(reports.get(run.id)?.status, 'failed')
+  assert.equal(reports.get(run.id)?.cleanupIssue, cleanupIssue)
+  assert.equal(jobs.get(id)!.state, 'paused')
+  assert.deepEqual(sent, [row(1).path])
+})
+
+test('追加提示词留空时保留原文，恢复任务后仅追加一次并保留换行', async (t) => {
+  const { session, jobs, prompts } = fixture()
+  const item = row(1)
+  const base = acceptancePrompt('demo', item.task)
+  assert.equal(
+    acceptancePrompt('demo', { ...item.task, extraPrompt: ' \n ' }),
+    base,
+  )
+
+  const extraPrompt = '重点检查列表顺序。\n核对完成状态。'
+  const job = planJob(item.title, 'single', [
+    { ...item, task: { ...item.task, extraPrompt } },
+  ])
+  const saved = JSON.parse(JSON.stringify(job))
+  jobs.set(job.id, parseJob(saved))
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  assert.equal(prompts.length, 0)
+  await queue.control(job.id, 'resume')
+  await flush()
+  const run = jobs.get(job.id)!.rows[0].run!
+  const original = acceptancePrompt(run.id, {
+    ...item.task,
+    batch: { id: job.id, total: 1 },
+  })
+  assert.equal(prompts.length, 1)
+  assert.ok(prompts[0].startsWith(original))
+  assert.ok(prompts[0].endsWith(extraPrompt))
+  assert.equal(
+    prompts[0].indexOf(extraPrompt),
+    prompts[0].lastIndexOf(extraPrompt),
+  )
+  assert.ok(!prompts[0].includes('private=secret'))
+})
+
+test('恢复混合批次后只发送当前用例分组的规则，共用提示词单独追加', async (t) => {
+  const { session, jobs, receipts, prompts } = fixture()
+  const a = row(1)
+  const b = row(2)
+  const path = 'regression/tasks/edit/CASE-0002.md'
+  const first = { title: '需求换算', body: '按下单汇率换算。' }
+  const second = { title: '编辑规则', body: '只更新标题。' }
+  const queue = new TaskQueue(session)
+  const disconnect = queue.connect()
+  t.after(disconnect)
+  await flush()
+  const id = await queue.start(
+    '跨组',
+    'batch',
+    [
+      { ...a, task: { ...a.task, rule: first } },
+      { ...b, path, task: { ...b.task, path, rule: second } },
+    ],
+    '统一检查',
+  )
+  await flush()
+  const job = jobs.get(id)!
+  assert.deepEqual(job.rules, {
+    'jira/TEST-1': first,
+    'regression/tasks/edit': second,
+  })
+  assert.ok(job.rows.every((r) => !r.task?.rule))
+  assert.throws(() => parseJob({ ...job, rules: { 'jira/TEST-2': first } }))
+  assert.match(prompts[0], /按下单汇率换算/)
+  assert.doesNotMatch(prompts[0], /只更新标题/)
+  await queue.control(id, 'pause')
+  disconnect()
+  const runId = job.rows[0].run!.id
+  receipts.set(runId, {
+    runId,
+    steps: [{ status: 'FAIL', actual: '金额不符' }],
+  })
+  const restored = new TaskQueue({ ...session, sessionId: 's2' })
+  t.after(restored.connect())
+  await flush()
+  await restored.control(id, 'resume')
+  await flush()
+  assert.equal(prompts.length, 2)
+  assert.match(prompts[1], /只更新标题/)
+  assert.doesNotMatch(prompts[1], /按下单汇率换算/)
+  assert.ok(prompts.every((text) => text.endsWith('统一检查')))
+})
+
+test('批量提示词只保存一份，跳过不适用用例，恢复后继续逐条追加', async (t) => {
+  const { session, jobs, receipts, prompts, sent } = fixture()
+  const rows = [
+    row(1),
+    { title: '跳过', path: row(2).path, reason: '平台不匹配' },
+    row(3),
+  ]
+  const extra = '核对页面标题。\n重点检查列表顺序。'
+  const queue = new TaskQueue(session)
+  const disconnect = queue.connect()
+  t.after(disconnect)
+  await flush()
+  const id = await queue.start('整单', 'batch', rows, '  ' + extra + '  ')
+  await flush()
+  const job = jobs.get(id)!
+  assert.equal(job.extraPrompt, extra)
+  assert.ok(job.rows.every((r) => !r.task?.extraPrompt))
+  assert.throws(() => parseJob({ ...job, extraPrompt: 42 }))
+  await queue.control(id, 'pause')
+  disconnect()
+  const run = job.rows[0].run!
+  receipts.set(run.id, {
+    runId: run.id,
+    steps: [{ status: 'FAIL', actual: '显示错误' }],
+  })
+  const restored = new TaskQueue({ ...session, sessionId: 's2' })
+  t.after(restored.connect())
+  await flush()
+  await restored.control(id, 'resume')
+  await flush()
+  assert.deepEqual(sent, [row(1).path, row(3).path])
+  assert.equal(prompts.length, 2)
+  for (const text of prompts) {
+    assert.ok(text.endsWith(extra))
+    assert.equal(text.split(extra).length, 2)
+  }
+})
+
+test('相同执行范围按追加提示词区分任务，空白内容不影响去重', async (t) => {
+  const { session, jobs } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const start = (prompt?: string) =>
+    queue.start('选中用例', 'batch', [row(1), row(2)], prompt)
+  const first = await start('检查标题')
+  assert.equal(await start('  检查标题\n'), first)
+  const second = await start('核对顺序')
+  assert.notEqual(second, first)
+  const blank = await start(' \n ')
+  assert.equal(await start(), blank)
+  assert.equal(jobs.get(blank)!.extraPrompt, undefined)
+  assert.equal(jobs.size, 3)
+})
 
 test('pause finishes only the current row, restore reconciles a late receipt, stop prevents further dispatch', async (t) => {
   const { session, jobs, receipts, reports, sent, cancelled } = fixture()

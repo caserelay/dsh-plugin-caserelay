@@ -24,7 +24,15 @@ export interface CaseFilters {
   tags: string[]
 }
 
+export interface BusinessRule {
+  title: string
+  body: string
+}
+
 export interface CaseItem extends CaseFields {
+  rule?: BusinessRule
+  ruleSource?: string
+  ruleError?: string
   createdAt?: string
   lastUpdated?: number
   jiraUrl?: string

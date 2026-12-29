@@ -8,7 +8,9 @@ import {
 } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { jobsFolder, parseJob, receiptsFolder } from '@/shared/jobs'
+import { jobsFolder, parseJob, receiptsFolder, runnable } from '@/shared/jobs'
+import { loadRule } from '@/host/rules'
+import { ruleFolder, rulePath, sameRule } from '@/shared/rules'
 import { reportId } from '@/shared/reports'
 import type { Receipt } from '@/types/execution'
 
@@ -39,6 +41,14 @@ async function load(file: string) {
 const writers = new Set<string>()
 export async function saveJob(root: string, value: unknown) {
   const job = parseJob(value)
+  if (job.revision === 1) {
+    for (const folder of new Set(
+      runnable(job).map((row) => ruleFolder(row.path)),
+    )) {
+      if (!sameRule(job.rules?.[folder], await loadRule(root, folder)))
+        throw new Error(rulePath(folder) + ' 已变化，请重新读取后制定新计划。')
+    }
+  }
   const file = await location(root, jobsFolder, job.id)
   const json = JSON.stringify(job)
   if (Buffer.byteLength(json) > 4 * 1024 * 1024)
@@ -51,6 +61,7 @@ export async function saveJob(root: string, value: unknown) {
       (previous?.revision ?? 0) + 1 !== job.revision ||
       (previous &&
         (previous.created !== job.created ||
+          JSON.stringify(previous.rules) !== JSON.stringify(job.rules) ||
           (['stopped', 'finished'].includes(previous.state) &&
             job.state !== previous.state)))
     )

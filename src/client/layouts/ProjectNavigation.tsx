@@ -1,4 +1,5 @@
 import { paths } from '@/client/router/routes'
+import { stageLabels } from '@/client/utils/caseFilters'
 import {
   Button,
   Menu,
@@ -9,16 +10,18 @@ import { useProjectRouter } from '@/client/router/useProjectRouter'
 import type { ProjectNavigationProps } from '@/types/ui/project'
 
 export function ProjectNavigation({
-  hasBatch,
   busy,
   switchProject,
   refresh,
 }: ProjectNavigationProps) {
   const [open, setOpen] = useState('')
-  const { page: activePage, navigate } = useProjectRouter()
+  const { page: activePage, navigate, listPage } = useProjectRouter()
   const page =
-    activePage === 'promote' || activePage === 'edit' || activePage === 'detail'
-      ? paths.cases
+    activePage === 'promote' ||
+    activePage === 'edit' ||
+    activePage === 'detail' ||
+    activePage === 'batch'
+      ? paths[listPage]
       : activePage && paths[activePage]
   const groups = [
     {
@@ -26,9 +29,20 @@ export function ProjectNavigation({
       items: [
         {
           id: paths.cases,
-          label: '测试用例',
+          label: '全部用例',
           action: () => navigate(paths.cases),
         },
+        {
+          id: paths.jira,
+          label: stageLabels.jira,
+          action: () => navigate(paths.jira),
+        },
+        {
+          id: paths.regression,
+          label: stageLabels.regression,
+          action: () => navigate(paths.regression),
+        },
+        { id: 'case-actions', type: 'separator' as const },
         {
           id: paths.generate,
           label: '生成用例',
@@ -39,15 +53,6 @@ export function ProjectNavigation({
           label: '新建用例',
           action: () => navigate(paths.create),
         },
-        ...(hasBatch
-          ? [
-              {
-                id: paths.batch,
-                label: '批量执行',
-                action: () => navigate(paths.batch),
-              },
-            ]
-          : []),
       ],
     },
     {
@@ -117,7 +122,7 @@ export function ProjectNavigation({
               data-current={active}
               onClick={() => {
                 setOpen('')
-                items[0].action()
+                items[0].action?.()
               }}
             >
               {label}
@@ -149,7 +154,7 @@ export function ProjectNavigation({
             }
             onSelect={(id) => {
               setOpen('')
-              items.find((item) => item.id === id)?.action()
+              items.find((item) => item.id === id)?.action?.()
             }}
           />
         )

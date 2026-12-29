@@ -1,4 +1,6 @@
 import { validFolder, caseFile } from '@/shared/cases'
+import { ruleFolder, validRule } from '@/shared/rules'
+import type { Acceptance } from '@/types/execution'
 import { outcomes, reportId } from '@/shared/reports'
 import type { Job, JobRow } from '@/types/jobs'
 
@@ -7,6 +9,12 @@ export const receiptsFolder = '.caserelay/receipts'
 export const currentRow = (job: Job) =>
   job.rows.find((row) => row.task && !row.status)
 export const runnable = (job: Job) => job.rows.filter((row) => row.task)
+export function jobTask(job: Job, task: Acceptance): Acceptance {
+  return { ...task, rule: job.rules?.[ruleFolder(task.path)] }
+}
+export const jobPrompt = (job: Job) =>
+  job.extraPrompt ??
+  (job.kind === 'single' ? job.rows[0].task?.extraPrompt : undefined)
 
 const text = (v: unknown) => typeof v === 'string' && !!v.trim()
 function validRow(row: JobRow) {
@@ -19,8 +27,10 @@ function validRow(row: JobRow) {
   const env = task.environment
   return (
     !row.reason &&
+    task.rule === undefined &&
     task.path === row.path &&
     task.title === row.title &&
+    (task.extraPrompt === undefined || typeof task.extraPrompt === 'string') &&
     text(task.version) &&
     env &&
     text(env.version) &&
@@ -57,6 +67,7 @@ export function parseJob(value: unknown): Job {
     !text(job.id) ||
     !reportId.test(job.id) ||
     !text(job.title) ||
+    (job.extraPrompt !== undefined && typeof job.extraPrompt !== 'string') ||
     typeof job.note !== 'string' ||
     !Number.isSafeInteger(job.revision) ||
     job.revision < 1 ||
@@ -69,6 +80,18 @@ export function parseJob(value: unknown): Job {
   )
     return invalid()
   const queue = runnable(job)
+  if (job.rules !== undefined) {
+    const folders = new Set(queue.map((row) => ruleFolder(row.path)))
+    if (
+      !job.rules ||
+      typeof job.rules !== 'object' ||
+      Array.isArray(job.rules) ||
+      Object.entries(job.rules).some(
+        ([key, rule]) => !folders.has(key) || !validRule(rule),
+      )
+    )
+      return invalid()
+  }
   if (!queue.length || (job.kind === 'single' && job.rows.length !== 1))
     return invalid()
   const first = queue[0].task!

@@ -1,6 +1,15 @@
-import { Button, Input, Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  Input,
+  Checkbox,
+  IconCodeOutlineRegular,
+  IconListPenOutlineRegular,
+  IconSaveOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import { CaseDestination } from '@/client/components/CaseDestination'
+import { ChoiceInput } from '@/client/components/ChoiceInput'
+import { appendTags } from '@/client/utils/caseTags'
 import { initialTarget, targetFolder } from '@/client/utils/caseTarget'
 import { platformOptions } from '@/shared/cases'
 import { StepEditor } from '@/client/pages/CaseEditorPage/StepEditor'
@@ -8,6 +17,7 @@ import { blankBody, parseSteps, formatSteps, complete } from '@/shared/steps'
 import type { CaseEditorPageProps } from '@/types/ui/cases'
 
 export function CaseEditorPage({
+  options,
   item,
   folders = [],
   copy = false,
@@ -31,7 +41,8 @@ export function CaseEditorPage({
   const [title, setTitle] = useState(initial?.title || '')
   const [summary, setSummary] = useState(initial?.summary || '')
   const [category, setCategory] = useState(initial?.category || '')
-  const [tags, setTags] = useState(initial?.tags.join('，') || '')
+  const [tags, setTags] = useState(() => [...new Set(initial?.tags)])
+  const [tagInput, setTagInput] = useState('')
   const [platforms, setPlatforms] = useState<string[]>(() =>
     initial
       ? initial.platforms?.length
@@ -45,33 +56,18 @@ export function CaseEditorPage({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   async function submit() {
-    if (busy) return
-    if (!platforms.length) {
-      setError('请至少选择一个适用平台。')
-      return
-    }
+    if (busy || !title.trim() || !platforms.length) return
     if (!raw && outline && !complete(outline.steps)) {
       setError('请补全每一步操作和预期结果。')
       return
     }
     setBusy(true)
     try {
-      const values =
-        item && tags === item.tags.join('，')
-          ? item.tags
-          : [
-              ...new Set(
-                tags
-                  .split(/[,，]/)
-                  .map((t) => t.trim())
-                  .filter(Boolean),
-              ),
-            ]
       const fields = {
         title: title.trim(),
         summary: summary.trim(),
         category: category.trim(),
-        tags: values,
+        tags: appendTags(tags, tagInput),
         ...(item &&
         !item.platforms.length &&
         platforms.length === platformOptions.length
@@ -106,106 +102,182 @@ export function CaseEditorPage({
       setBusy(false)
     }
   }
+  const heading = draft
+    ? '编辑草稿'
+    : copy
+      ? '转为回归'
+      : item
+        ? '编辑用例'
+        : '新建用例'
+  const saveLabel = draft
+    ? '应用修改'
+    : copy
+      ? '创建回归用例'
+      : moving
+        ? '保存并迁移'
+        : '保存用例'
+  const parsed = raw ? parseSteps(body) : outline
+  const platformPicker = (
+    <div className="editor-platforms" role="group" aria-label="适用平台">
+      <span>适用平台</span>
+      {platformOptions.map((p) => (
+        <Checkbox
+          key={p}
+          label={p === 'pc' ? '电脑端' : '移动端'}
+          checked={platforms.includes(p)}
+          onChange={(v) =>
+            setPlatforms((old) =>
+              v ? [...old, p] : old.filter((x) => x !== p),
+            )
+          }
+        />
+      ))}
+      {!platforms.length && <span role="alert">请至少选择一个适用平台。</span>}
+    </div>
+  )
+
   return (
     <form
+      className="case-editor"
+      onChange={() => {
+        if (error) setError('')
+      }}
       onSubmit={(e) => {
         e.preventDefault()
         void submit()
       }}
+      onKeyDown={(e) => {
+        if (
+          (e.ctrlKey || e.metaKey) &&
+          e.key.toLowerCase() === 's' &&
+          !e.nativeEvent.isComposing
+        ) {
+          e.preventDefault()
+          e.stopPropagation()
+          if (!e.repeat && !busy) e.currentTarget.requestSubmit()
+        }
+      }}
     >
-      <h2>
-        {draft
-          ? '编辑草稿'
-          : copy
-            ? '转为回归'
-            : item
-              ? '编辑用例'
-              : '新建用例'}
-      </h2>
-      {!draft && (
-        <>
-          {item && <p>{item.path.slice(0, -3)}</p>}
-          <CaseDestination
-            target={target}
-            folders={folders}
-            change={setTarget}
-            locked={copy}
-            busy={busy}
-          />
+      <header className="editor-toolbar">
+        <div>
+          <h1>{heading}</h1>
+          {item && <small title={item.path}>{item.path.slice(0, -3)}</small>}
+        </div>
+        <div className="editor-actions">
+          <Button disabled={busy} onClick={() => close()}>
+            取消
+          </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            icon={<IconSaveOutlineRegular />}
+            title={saveLabel + ' (Ctrl / ⌘ + S)'}
+            aria-keyshortcuts="Control+S Meta+S"
+            disabled={busy || !platforms.length || !title.trim()}
+          >
+            {busy ? '正在保存…' : saveLabel}
+          </Button>
+        </div>
+        {error && <div role="alert">{error}</div>}
+      </header>
+      <section className="editor-basics" aria-label="基本信息">
+        {draft ? (
+          platformPicker
+        ) : (
+          <>
+            <CaseDestination
+              target={target}
+              folders={folders}
+              change={setTarget}
+              locked={copy}
+              busy={busy}
+            >
+              {platformPicker}
+            </CaseDestination>
+            {copy && (
+              <p>保存后创建关联的稳定回归用例，原需求验收用例保持不变。</p>
+            )}
+            {moving && (
+              <p role="status">
+                保存后会移动原用例并更新用例关联。目标目录有重号时会分配新编号。历史报告保留原编号，引用原编号的自动化脚本需同步调整。
+              </p>
+            )}
+          </>
+        )}
+        <div className="editor-fields">
+          {!draft && (
+            <label>
+              <span>
+                JIRA{regression && !fixedIssue && '（选填）'}
+                {!regression && !fixedIssue && <i aria-hidden="true">*</i>}
+              </span>
+              <Input
+                required={!regression}
+                disabled={!!fixedIssue}
+                placeholder="请输入 Jira 编号，例如 DEMO-1234"
+                value={jira}
+                onChange={(e) => setJira(e.target.value.trim().toUpperCase())}
+              />
+            </label>
+          )}
           <label>
-            Jira 编号{regression && !fixedIssue && '（选填）'}
+            <span>
+              标题<i aria-hidden="true">*</i>
+            </span>
             <Input
-              required={!regression}
-              disabled={!!fixedIssue}
-              placeholder="DEMO-123"
-              value={jira}
-              onChange={(e) => setJira(e.target.value.trim().toUpperCase())}
+              required
+              placeholder="例如，修改待办标题后刷新页面"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
             />
           </label>
-          {copy && (
-            <p>保存后创建关联的稳定回归用例，原需求验收用例保持不变。</p>
-          )}
-          {moving && (
-            <p role="status">
-              保存后会移动原用例并更新用例关联。目标目录有重号时会分配新编号。历史报告保留原编号，引用原编号的自动化脚本需同步调整。
-            </p>
-          )}
-        </>
-      )}
-      <label>
-        标题
-        <Input
-          required
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-        />
-      </label>
-      <label>
-        摘要
-        <Input value={summary} onChange={(e) => setSummary(e.target.value)} />
-      </label>
-      <label>
-        分类
-        <Input value={category} onChange={(e) => setCategory(e.target.value)} />
-      </label>
-      <label>
-        标签（逗号分隔）
-        <Input value={tags} onChange={(e) => setTags(e.target.value)} />
-      </label>
-      <div className="batch-tools" role="group" aria-label="适用平台">
-        <b>适用平台</b>
-        {platformOptions.map((p) => (
-          <Checkbox
-            key={p}
-            label={p === 'pc' ? '电脑端' : '移动端'}
-            checked={platforms.includes(p)}
-            onChange={(v) =>
-              setPlatforms((old) =>
-                v ? [...old, p] : old.filter((x) => x !== p),
-              )
-            }
+          <label>
+            摘要
+            <textarea
+              rows={2}
+              placeholder="简述要验证的行为和预期结果"
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+            />
+          </label>
+          <ChoiceInput
+            label="分类"
+            placeholder="选择已有分类或输入新分类"
+            options={options.categoryOptions}
+            value={category}
+            onChange={setCategory}
+            disabled={busy}
           />
-        ))}
-        {!platforms.length && (
-          <span role="alert">请至少选择一个适用平台。</span>
-        )}
-      </div>
-      <div className="row">
+          <ChoiceInput
+            label="标签"
+            placeholder="选择或输入标签，按回车或逗号添加"
+            options={options.tagOptions}
+            value={tagInput}
+            onChange={setTagInput}
+            tags={{ values: tags, onChange: setTags }}
+            disabled={busy}
+          />
+        </div>
+      </section>
+      <header className="editor-body-title">
         <h2>用例内容</h2>
         {!draft && (
           <Button
+            variant="outline"
             size="sm"
-            type="button"
-            disabled={raw && !parseSteps(body)}
+            icon={
+              raw ? <IconListPenOutlineRegular /> : <IconCodeOutlineRegular />
+            }
+            disabled={!parsed}
             onClick={() => {
-              setOutline(parseSteps(body))
+              setOutline(parsed)
               setRaw(!raw)
             }}
           >
-            {raw ? '切换到表单' : '编辑原文'}
+            {raw ? '切换到表单' : '编辑 Markdown'}
           </Button>
         )}
-      </div>
+      </header>
       {!raw && outline ? (
         <StepEditor
           outline={outline}
@@ -216,41 +288,21 @@ export function CaseEditorPage({
         />
       ) : (
         <>
-          {!parseSteps(body) && (
-            <p>
+          {!parsed && (
+            <p className="editor-hint">
               已保留原文。操作步骤与预期结果分别使用从 1
               开始、逐行对应的编号列表后，可切换到表单。
             </p>
           )}
-          <label>
-            用例正文
-            <textarea
-              rows={14}
-              value={body}
-              onChange={(e) => setBody(e.target.value)}
-            />
-          </label>
+          <textarea
+            aria-label="用例正文"
+            className="editor-source"
+            rows={18}
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+          />
         </>
       )}
-      {error && <p role="alert">{error}</p>}
-      <footer>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={busy || !platforms.length || !title.trim()}
-        >
-          {draft
-            ? '应用修改'
-            : copy
-              ? '创建回归用例'
-              : moving
-                ? '保存并迁移'
-                : '保存用例'}
-        </Button>
-        <Button type="button" disabled={busy} onClick={() => close()}>
-          取消
-        </Button>
-      </footer>
     </form>
   )
 }

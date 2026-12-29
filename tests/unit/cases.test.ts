@@ -26,6 +26,16 @@ test('Jira scope comes from the directory and regression uses the associated tic
   assert.match(updated, /mb/)
   assert.equal(readCase(path, updated).body, item.body)
 })
+test('multiline summaries survive creating and editing a case', () => {
+  const path = 'jira/QA-1/CASE-0001.md'
+  const summary = '修改标题后保存。\n刷新页面，核对标题。'
+  const created = serializeCase(path, null, { ...fields, summary })
+  assert.equal(readCase(path, created).summary, summary)
+  const updated = summary + '\n\n确认状态未改变。'
+  const edited = serializeCase(path, created, { ...fields, summary: updated })
+  assert.equal(readCase(path, edited).summary, updated)
+  assert.equal(readCase(path, edited).body, fields.body)
+})
 test('issues allocate independently, concurrent saves and external edits do not overwrite', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'cases-'))
   t.after(() => rm(root, { recursive: true, force: true }))

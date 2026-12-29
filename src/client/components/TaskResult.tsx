@@ -1,7 +1,8 @@
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import { StepGallery } from '@/client/components/StepEvidence'
-import { outcomes } from '@/shared/reports'
+import { outcomeLabel } from '@/shared/reports'
+import { evidenceSummary } from '@/client/utils/evidence'
 import type { TaskResultProps } from '@/types/jobs'
 
 export function TaskResult({ queue, session, row, report }: TaskResultProps) {
@@ -11,10 +12,8 @@ export function TaskResult({ queue, session, row, report }: TaskResultProps) {
   return (
     <section className="check-result">
       <b>
-        {outcomes[report.status]} · 已保存 {report.available.length} /{' '}
-        {row.task.count} 张截图
+        {outcomeLabel(report)} · {evidenceSummary(report).summary}
       </b>
-      <p>{report.text}</p>
       {report.status === 'unknown' && (
         <>
           <Button
@@ -46,6 +45,8 @@ export function TaskResult({ queue, session, row, report }: TaskResultProps) {
         id={report.id}
         available={report.available}
         text={report.text}
+        preconditionBlocked={report.preconditionBlocked}
+        cleanupIssue={report.cleanupIssue}
       />
     </section>
   )

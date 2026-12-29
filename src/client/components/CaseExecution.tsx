@@ -1,9 +1,9 @@
 import { useState, useSyncExternalStore } from 'react'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
-import { Disclosure } from '@/client/components/Disclosure'
+import { ExecutionPrompt } from '@/client/components/ExecutionPrompt'
 import { TaskResult } from '@/client/components/TaskResult'
 import { LiveSteps } from '@/client/components/StepEvidence'
-import { acceptancePrompt } from '@/client/dsh/acceptance'
+import { jobPrompt, jobTask } from '@/shared/jobs'
 import { sameTarget } from '@/client/tasks/queue'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { paths } from '@/client/router/routes'
@@ -12,24 +12,39 @@ import type { CaseExecutionProps } from '@/types/jobs'
 export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
   const { navigate } = useProjectRouter()
   const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState('')
   const { jobs, loading, scheduled, reports, error } = useSyncExternalStore(
     queue.subscribe,
     queue.snapshot,
   )
-  const job = jobs.find(
-    (j) =>
-      (j.kind === 'single' ||
-        (j.rows.length === 1 &&
-          (j.state === 'running' || j.state === 'paused'))) &&
-      sameTarget(j.rows[0].task!, task),
-  )
+  const job =
+    task &&
+    jobs.find(
+      (j) =>
+        (j.kind === 'single' ||
+          (j.rows.length === 1 &&
+            (j.state === 'running' || j.state === 'paused'))) &&
+        sameTarget(jobTask(j, j.rows[0].task!), task),
+    )
   const row = job?.rows[0]
   const pending = job && (job.state === 'running' || job.state === 'paused')
-  const title = task.title || task.path
+  const disabled = !task || busy || loading || !!pending
+  const preview =
+    pending && row?.task
+      ? { ...jobTask(job, row.task), batch: { id: job.id, total: 1 } }
+      : task
   async function start() {
+    if (!task || disabled) return
+    const title = task.title || task.path
     setBusy(true)
     try {
-      await queue.start(title, 'single', [{ title, path: task.path, task }])
+      await queue.start(
+        title,
+        'single',
+        [{ title, path: task.path, task }],
+        draft,
+      )
+      setDraft('')
     } catch {
       /* Queue errors are shown inline. */
     } finally {
@@ -38,15 +53,15 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
   }
   return (
     <aside>
-      <Disclosure title="查看发送内容">
-        <p>{acceptancePrompt(row?.run?.id || '本次任务编号', task)}</p>
-      </Disclosure>
+      <ExecutionPrompt
+        value={pending ? (jobPrompt(job) ?? '') : draft}
+        onChange={setDraft}
+        disabled={disabled}
+        task={preview}
+        runId={pending ? row?.run?.id : undefined}
+      />
       <div className="task-controls">
-        <Button
-          variant="primary"
-          disabled={busy || loading || !!pending}
-          onClick={start}
-        >
+        <Button variant="primary" disabled={disabled} onClick={start}>
           {pending
             ? scheduled.includes(job.id)
               ? '执行中…'
@@ -59,7 +74,7 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
       </div>
       {error && <p role="alert">{error}</p>}
       {job?.note && <p>{job.note}</p>}
-      {pending && row?.run && (
+      {task && pending && row?.run && (
         <LiveSteps
           key={row.run.id}
           session={session}
@@ -71,6 +86,7 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
       )}
       {row?.status && row.run && (
         <TaskResult
+          key={row.run.id}
           queue={queue}
           session={session}
           row={row}

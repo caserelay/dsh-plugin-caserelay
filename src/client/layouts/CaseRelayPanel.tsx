@@ -12,7 +12,6 @@ import {
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import styles from '@/client/styles/panel.scss?inline'
 import { WelcomePage } from '@/client/pages/WelcomePage'
-import type { BatchScope } from '@/types/batch'
 import type { Project } from '@/types/project'
 import type { CaseRelayPanelProps } from '@/types/ui/project'
 
@@ -26,13 +25,12 @@ export function CaseRelayPanel({
 }: CaseRelayPanelProps) {
   const panel = useRef<HTMLDivElement>(null)
   const scrollToTop = useCallback(() => panel.current?.scrollTo({ top: 0 }), [])
-  const { route, navigate } = useProjectRouter()
+  const { route, navigate, listPage } = useProjectRouter()
   useLayoutEffect(() => {
     scrollToTop()
   }, [route, scrollToTop])
   const switching = route === paths.projects
   const previous = useRef<string>(paths.cases)
-  const [scope, setScope] = useState<BatchScope>()
   const [project, setProject] = useState<Project>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -88,10 +86,10 @@ export function CaseRelayPanel({
           </div>
           {project?.site && !switching ? (
             <ProjectNavigation
-              hasBatch={!!scope}
               busy={busy}
               switchProject={() => {
-                previous.current = route
+                previous.current =
+                  route === paths.batch ? paths[listPage] : route
                 navigate(paths.projects)
                 setError('')
                 scrollToTop()
@@ -132,7 +130,6 @@ export function CaseRelayPanel({
               current={project}
               finish={(next) => {
                 navigate(paths.cases)
-                setScope(undefined)
                 setProject(next)
                 setError('')
               }}
@@ -145,8 +142,6 @@ export function CaseRelayPanel({
             project={project}
             cases={cases}
             session={check}
-            scope={scope}
-            changeScope={setScope}
             busy={busy}
             scrollToTop={scrollToTop}
             save={async (input) => {

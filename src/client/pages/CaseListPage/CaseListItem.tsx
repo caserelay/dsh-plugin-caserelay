@@ -6,6 +6,7 @@ import {
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { CaseReferences } from '@/client/components/CaseReferences'
+import { stageLabels, stageOf } from '@/client/utils/caseFilters'
 import type { CaseListItemProps } from '@/types/ui/cases'
 
 const updateTime = new Intl.DateTimeFormat('zh-CN', {
@@ -17,7 +18,7 @@ const updateTime = new Intl.DateTimeFormat('zh-CN', {
 
 export function CaseListItem({
   item,
-  stage,
+  grouped,
   checked,
   onCheck,
   onOpen,
@@ -26,11 +27,12 @@ export function CaseListItem({
   onTag,
 }: CaseListItemProps) {
   const tags = [...new Set(item.tags)]
+  const stage = stageOf(item.path)
   return (
     <article className="case-row" data-checked={checked}>
       <Checkbox
         className="case-pick"
-        label={stage}
+        label={grouped ? '选择 ' + item.title : stageLabels[stage]}
         title={'选择 ' + item.path}
         checked={checked}
         onChange={onCheck}
@@ -41,7 +43,7 @@ export function CaseListItem({
             {item.title}
           </button>
         </h2>
-        <CaseReferences item={item} />
+        <CaseReferences item={item} showJira={!grouped || stage !== 'jira'} />
       </div>
       <div className="case-meta">
         {tags.length > 0 && (
@@ -85,14 +87,17 @@ export function CaseListItem({
       </div>
       {item.summary && <p className="case-description">{item.summary}</p>}
       <div className="case-actions">
+        {!grouped && (
+          <Button
+            variant="outline"
+            aria-label={'查看用例 ' + item.path}
+            onClick={onOpen}
+          >
+            查看用例
+          </Button>
+        )}
         <Button
-          variant="outline"
-          aria-label={'查看用例 ' + item.path}
-          onClick={onOpen}
-        >
-          查看用例
-        </Button>
-        <Button
+          size={grouped ? 'sm' : undefined}
           icon={<IconEditOutlineRegular />}
           aria-label={'编辑 ' + item.path}
           onClick={onEdit}

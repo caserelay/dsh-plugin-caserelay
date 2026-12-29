@@ -3,7 +3,7 @@ import { caseId } from '@/client/utils/caseFilters'
 import { platformOptions } from '@/shared/cases'
 import type { CaseReferencesProps } from '@/types/ui/cases'
 
-export function CaseReferences({ item }: CaseReferencesProps) {
+export function CaseReferences({ item, showJira = true }: CaseReferencesProps) {
   const key = item.path.slice(0, -3)
   const { copied, onCopy } = useClipboardCopy(key)
   return (
@@ -49,7 +49,8 @@ export function CaseReferences({ item }: CaseReferencesProps) {
           ))}
         {!item.platforms.length && <Tag>未指定</Tag>}
       </span>
-      {item.jira &&
+      {showJira &&
+        item.jira &&
         (item.jiraUrl ? (
           <a
             href={item.jiraUrl}

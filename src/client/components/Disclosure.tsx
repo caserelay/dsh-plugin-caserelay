@@ -5,16 +5,22 @@ import {
 import { useState } from 'react'
 import type { DisclosureProps } from '@/types/ui/common'
 
-export function Disclosure({ title, icon, children }: DisclosureProps) {
-  const [open, setOpen] = useState(false)
+export function Disclosure({
+  title,
+  icon,
+  children,
+  disabled = false,
+  defaultOpen = false,
+}: DisclosureProps) {
+  const [open, setOpen] = useState(defaultOpen)
   return (
     <DisclosureRow
       className="case-disclosure"
       title={title}
       icon={icon ?? <IconChevronDownOutlineRegular />}
-      open={open}
-      expandable
-      expandOnRowClick
+      open={!disabled && open}
+      expandable={!disabled}
+      expandOnRowClick={!disabled}
       onToggle={() => setOpen(!open)}
     >
       {children}

@@ -1,6 +1,8 @@
 import { CaseMarkdown } from '@/client/components/CaseMarkdown'
+import { RulePreview } from '@/client/components/RulePreview'
 import { RunOptions } from '@/client/components/RunOptions'
 import { CaseReferences } from '@/client/components/CaseReferences'
+import { CaseReports } from '@/client/components/CaseReports'
 import { stageLabels, stageOf } from '@/client/utils/caseFilters'
 import {
   Button,
@@ -9,11 +11,14 @@ import {
   IconEditOutlineRegular,
   IconFolderOpenOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useState } from 'react'
+import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { reportsForCase } from '@/shared/reports'
 import { complete, parseSteps } from '@/shared/steps'
 import { selectedEnvironment, targets } from '@/client/dsh/acceptance'
 import { CaseExecution } from '@/client/components/CaseExecution'
 import type { CaseDetailPageProps } from '@/types/ui/cases'
+
+const noSubscription = () => () => {}
 
 export function CaseDetailPage({
   item,
@@ -21,6 +26,7 @@ export function CaseDetailPage({
   session,
   queue,
   back,
+  backLabel,
   edit,
   promote,
   related,
@@ -36,6 +42,24 @@ export function CaseDetailPage({
   const env = selectedEnvironment(options, selected)
   const name = env?.name ?? ''
   const [platform, setPlatform] = useState(platforms[0])
+  const snapshot = useSyncExternalStore(
+    queue?.subscribe ?? noSubscription,
+    () => queue?.snapshot(),
+  )
+  const reports = snapshot?.reports
+  const history = useMemo(
+    () => (reports ? reportsForCase(reports, item.path) : []),
+    [reports, item.path],
+  )
+  const [expanded, setExpanded] = useState<string>()
+  const historySection = useRef<HTMLElement>(null)
+  function showLatest() {
+    setExpanded(history[0].id)
+    requestAnimationFrame(() => {
+      historySection.current?.focus({ preventScroll: true })
+      historySection.current?.scrollIntoView({ block: 'start' })
+    })
+  }
   return (
     <section className="case-detail">
       <header className="detail-toolbar">
@@ -45,7 +69,7 @@ export function CaseDetailPage({
           icon={<IconChevronLeftOutlineRegular />}
           onClick={back}
         >
-          返回用例列表
+          {backLabel}
         </Button>
         <div className="detail-breadcrumb">
           <span aria-hidden="true">/</span>
@@ -54,6 +78,11 @@ export function CaseDetailPage({
           <CaseReferences item={item} />
         </div>
         <div className="detail-actions">
+          {session && history.length > 0 && (
+            <Button size="sm" variant="outline" onClick={showLatest}>
+              查看最新报告
+            </Button>
+          )}
           {stage === 'jira' && (
             <Button size="sm" variant="outline" onClick={promote}>
               转为回归
@@ -106,9 +135,12 @@ export function CaseDetailPage({
           ))}
         </div>
       )}
+      {item.rule && <RulePreview rule={item.rule} />}
       <section className="detail-run" aria-label="执行验收">
         <h2>执行验收</h2>
-        {!outline || !complete(outline.steps) ? (
+        {item.ruleError ? (
+          <p role="alert">{item.ruleError}</p>
+        ) : !outline || !complete(outline.steps) ? (
           <p>请先补全一一对应的操作步骤和预期结果。</p>
         ) : !session || !queue ? (
           <p>请打开会话后执行。</p>
@@ -121,34 +153,31 @@ export function CaseDetailPage({
             platform={platform}
             setPlatform={setPlatform}
           >
-            {env && (
-              <>
-                <div className="detail-target">
-                  <span>执行地址</span>
-                  <code>{env.origin}</code>
-                </div>
-                <CaseExecution
-                  queue={queue}
-                  key={JSON.stringify([
-                    name,
-                    platform,
-                    env.version,
-                    item.version,
-                  ])}
-                  session={session}
-                  task={{
-                    path: item.path,
-                    version: item.version,
-                    environment: env,
-                    platform,
-                    count: outline.steps.length,
-                    title: item.title,
-                    expected: outline.steps.map((s) => s.expected),
-                    actions: outline.steps.map((step) => step.action),
-                  }}
-                />
-              </>
-            )}
+            <div className="detail-target">
+              <span>执行地址</span>
+              {env ? (
+                <code>{env.origin}</code>
+              ) : (
+                <span>{options.length ? '请先选择环境' : '—'}</span>
+              )}
+            </div>
+            <CaseExecution
+              queue={queue}
+              session={session}
+              task={
+                env && {
+                  path: item.path,
+                  ...(item.rule && { rule: item.rule }),
+                  version: item.version,
+                  environment: env,
+                  platform,
+                  count: outline.steps.length,
+                  title: item.title,
+                  expected: outline.steps.map((s) => s.expected),
+                  actions: outline.steps.map((step) => step.action),
+                }
+              }
+            />
           </RunOptions>
         )}
       </section>
@@ -193,6 +222,35 @@ export function CaseDetailPage({
           <CaseMarkdown text={item.body} />
         )}
       </div>
+      <section
+        className="detail-reports"
+        ref={historySection}
+        tabIndex={-1}
+        aria-label="关联测试报告"
+      >
+        <h2>
+          关联测试报告
+          {history.length > 0 && <span>共 {history.length} 份</span>}
+        </h2>
+        {!session || !snapshot ? (
+          <p>请打开项目会话后查看报告。</p>
+        ) : history.length ? (
+          <CaseReports
+            reports={history}
+            session={session}
+            expanded={expanded}
+            toggle={setExpanded}
+          />
+        ) : (
+          <p role="status">
+            {snapshot.loading
+              ? '正在读取报告…'
+              : snapshot.error
+                ? '报告可能未完整加载，请在任务中心点击「刷新任务」。'
+                : '暂无关联报告，执行用例后会自动显示。'}
+          </p>
+        )}
+      </section>
     </section>
   )
 }

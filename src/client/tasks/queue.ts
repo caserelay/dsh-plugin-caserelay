@@ -1,4 +1,11 @@
-import { currentRow, parseJob, runnable } from '@/shared/jobs'
+import {
+  currentRow,
+  jobPrompt,
+  jobTask,
+  parseJob,
+  runnable,
+} from '@/shared/jobs'
+import { ruleFolder, sameRule } from '@/shared/rules'
 import { observeToolResults } from '@/client/dsh/toolTurn'
 import { readRun, receiptResult } from '@/client/dsh/probe'
 import { recordResult } from '@/client/dsh/record'
@@ -10,6 +17,7 @@ import type { Report } from '@/types/reports'
 export function sameTarget(a: Acceptance, b: Acceptance) {
   return (
     a.path === b.path &&
+    sameRule(a.rule, b.rule) &&
     a.version === b.version &&
     a.platform === b.platform &&
     a.environment.name === b.environment.name &&
@@ -18,12 +26,20 @@ export function sameTarget(a: Acceptance, b: Acceptance) {
   )
 }
 
-export function planJob(title: string, kind: Job['kind'], rows: JobRow[]): Job {
+export function planJob(
+  title: string,
+  kind: Job['kind'],
+  rows: JobRow[],
+  extraPrompt?: string,
+): Job {
   const seen = new Set<string>()
   const plan: JobRow[] = []
+  // 同一目录只保存一份规则，恢复时无需再次读取工作区。
+  const rules: NonNullable<Job['rules']> = {}
   for (const { path, title, task, reason } of rows) {
     if (seen.has(path)) continue
     seen.add(path)
+    if (task?.rule) rules[ruleFolder(path)] = task.rule
     // Keep only the origin, never copy query strings or workspace configuration.
     plan.push({
       path,
@@ -31,6 +47,7 @@ export function planJob(title: string, kind: Job['kind'], rows: JobRow[]): Job {
       reason,
       task: task && {
         ...task,
+        rule: undefined,
         environment: {
           name: task.environment.name,
           version: task.environment.version,
@@ -46,6 +63,8 @@ export function planJob(title: string, kind: Job['kind'], rows: JobRow[]): Job {
     revision: 1,
     kind,
     title,
+    extraPrompt: extraPrompt?.trim() || undefined,
+    rules: Object.keys(rules).length ? rules : undefined,
     rows: plan,
     state: 'running',
     note: '',
@@ -141,17 +160,25 @@ export class TaskQueue {
     })
     return next
   }
-  start = (title: string, kind: Job['kind'], rows: JobRow[]) =>
+  start = (
+    title: string,
+    kind: Job['kind'],
+    rows: JobRow[],
+    extraPrompt?: string,
+  ) =>
     this.enqueue(async () => {
       if (!this.connected || this.state.loading)
         throw new Error('请等待任务加载完成。')
-      const job = planJob(title, kind, rows)
+      const job = planJob(title, kind, rows, extraPrompt)
       const targets = runnable(job)
       const duplicate = this.state.jobs.find(
         (j) =>
           !['stopped', 'finished'].includes(j.state) &&
+          jobPrompt(j) === jobPrompt(job) &&
           runnable(j).length === targets.length &&
-          runnable(j).every((r, i) => sameTarget(r.task!, targets[i].task!)),
+          runnable(j).every((r, i) =>
+            sameTarget(jobTask(j, r.task!), jobTask(job, targets[i].task!)),
+          ),
       )
       if (duplicate) return duplicate.id
       await this.session.jobs.save(job)
@@ -214,7 +241,8 @@ export class TaskQueue {
   private async dispatch(job: Job, row: JobRow) {
     const id = crypto.randomUUID()
     const task = {
-      ...row.task!,
+      ...jobTask(job, row.task!),
+      extraPrompt: jobPrompt(job),
       batch: { id: job.id, total: runnable(job).length },
     }
     let checkpoint: Job | undefined
@@ -321,7 +349,9 @@ export class TaskQueue {
     }
     const rows = job.rows.map((r) => (r === row ? { ...r, status } : r))
     const remaining = rows.some((r) => r.task && !r.status)
-    const pause = ['cancelled', 'unknown', 'blocked'].includes(status)
+    const pause =
+      report.cleanupIssue ||
+      ['cancelled', 'unknown', 'blocked'].includes(status)
     const state =
       job.state === 'stopped'
         ? 'stopped'
@@ -335,7 +365,9 @@ export class TaskQueue {
       state,
       note:
         state === 'paused' && pause
-          ? '请核对上条结果，确认后可继续剩余用例。'
+          ? report.cleanupIssue
+            ? '上条用例的数据清理未完成，请核对残留数据后再继续。'
+            : '请核对上条结果，确认后可继续剩余用例。'
           : '',
     })
   }

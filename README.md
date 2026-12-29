@@ -8,8 +8,9 @@ CaseRelay is a browser testing plugin for [DeepSeek Harness](https://github.com/
 
 - **AI-assisted authoring.** Generate drafts from requirements and existing cases. Review open questions, compare changes, and save only the cases you select.
 - **Case management.** Organize acceptance tests by Jira issue and regression tests by feature. Create a linked regression case from an acceptance case.
-- **Batch execution.** Pick an environment and platform, then run a single case, a selection, or an entire Jira issue. Pause, resume, or recover an interrupted run.
-- **Report playback.** Review results by batch, replay screenshots in order, and reopen a failed case for retesting.
+- **Business rules.** Edit a shared Markdown rule from a group header. Each case uses its own group's rule, even when you resume a mixed batch.
+- **Batch execution.** Choose an environment and platform for a single case, a selection, or an entire Jira issue. Add instructions once for every case in the batch. Pause, resume, or recover an interrupted run.
+- **Test reports.** Browse a case’s history across environments and platforms, review runs by batch, and retest failed cases. Use the arrow keys in full-size preview to compare each screenshot with its action, expected result, and actual result.
 
 ## Installation
 
@@ -39,9 +40,17 @@ dsh web
 
 1. Open **CaseRelay** in the DSH sidebar and select **Try the demo** (一键体验) to load 21 [TodoMVC](https://demo.playwright.dev/todomvc/#/) test cases.
 2. Configure a model in DSH, start Ego Lite locally, and make sure the agent can use `ego-browser`. Run **Environment → Connection check** (环境 → 连接检查).
-3. Open a case under **Cases → Test cases** (用例 → 测试用例), select an environment and platform, and start the run. Keep the panel open until it finishes, then open **Reports → Acceptance reports** (报告 → 验收报告).
+3. Choose what to run under **Cases** (用例). Whole issues and groups include every case in the corresponding directory across all pages and filters.
+   - **All cases** (全部用例) — Open one case or select several and click **Run batch** (批量执行).
+   - **Acceptance** (需求验收) — Click **Run entire issue** (执行整单) next to a Jira key. Linked regression cases are optional.
+   - **Regression** (稳定回归) — Click **Run entire group** (执行整组) next to a module and feature such as `tasks / remove`.
+4. Choose an environment and platform, review the scope, and start the run. Leaving the batch page discards an unsubmitted batch. Track submitted runs under **Tasks** (任务). Keep the panel open until the run finishes, then open **Reports → Acceptance reports** (报告 → 验收报告).
 
-The project stores cases in `docs/cases/`, environment settings in `config/env/`, and reports and screenshots in `.caserelay/`. Check for sensitive data before sharing.
+The project stores cases in `docs/cases/`, environment settings in `config/env/`, and reports, agent observations, and original screenshots in `.caserelay/`. Review the contents before sharing.
+
+### Business rules
+
+Each Jira issue or regression group can have one optional file, such as `docs/rules/jira/JJSTD-12345.md` or `docs/rules/regression/tasks/remove.md`. The plugin saves a frontmatter `title` and a Markdown body. Review the rule on the case or batch page before starting. Edits apply to new tasks. CaseRelay Hub displays the same files when built from the project.
 
 ## Local development
 

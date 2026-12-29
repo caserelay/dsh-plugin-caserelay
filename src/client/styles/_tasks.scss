@@ -37,10 +37,23 @@
     flex-wrap: wrap;
     justify-content: space-between;
   }
-  .task-card progress {
+  .task-card > progress {
+    --progress-color: var(--dsw-alias-state-business-primary, #4176e6);
+    &[data-tone="success"] {
+      --progress-color: var(--dsw-alias-state-success-primary, #12755f);
+    }
+    &[data-tone="danger"] {
+      --progress-color: var(--dsw-alias-state-error-primary, #dc2626);
+    }
+    &[data-tone="warning"] {
+      --progress-color: var(--dsw-alias-state-warn-primary, #d97706);
+    }
+    &[data-tone="neutral"] {
+      --progress-color: var(--dsw-alias-label-tertiary, #888);
+    }
     width: 100%;
     height: 8px;
-    accent-color: #12755f;
+    accent-color: var(--progress-color);
     appearance: none;
     border: 0;
     background: var(--dsw-alias-border-l4);
@@ -50,10 +63,10 @@
       background: transparent;
     }
     &::-webkit-progress-value {
-      background: #12755f;
+      background: var(--progress-color);
     }
     &::-moz-progress-bar {
-      background: #12755f;
+      background: var(--progress-color);
     }
   }
   .task-item {

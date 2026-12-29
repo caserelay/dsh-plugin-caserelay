@@ -1,4 +1,5 @@
 import { resultTool } from '@/host/resultTool'
+import { parseReceipt } from '@/shared/result'
 import { acceptancePrompt } from '@/client/dsh/acceptance'
 import assert from 'node:assert/strict'
 import test from 'node:test'
@@ -35,6 +36,44 @@ function receipt(steps: unknown[], type = 'tool/result') {
   })
 }
 const pass = receipt([success])
+
+test('前置阻塞只接受空步骤和原因，连接检查不能借用验收字段', () => {
+  const preconditionBlocked = '已有其他待办，无法隔离'
+  const raw = { runId: id, steps: [], preconditionBlocked }
+  const event = entry('tool/result', {
+    name: resultTool.name,
+    meta: { caserelayResult: raw },
+  })
+  assert.deepEqual(readRun([event, end()], id, 3), {
+    status: 'blocked',
+    text: '',
+    preconditionBlocked,
+  })
+  assert.throws(() => parseReceipt(raw))
+  assert.throws(() => parseReceipt({ ...raw, preconditionBlocked: ' ' }, 3))
+  assert.throws(() => parseReceipt({ ...raw, steps: [success] }, 3))
+  assert.throws(() => parseReceipt({ runId: id, steps: [] }, 3))
+  const stop = { status: 'BLOCKED', actual: '弹窗遮挡' }
+  assert.throws(() => parseReceipt({ runId: id, steps: [stop, stop] }, 3))
+  assert.equal(
+    readRun([receipt([success, stop]), end()], id, 3)?.status,
+    'blocked',
+  )
+})
+
+test('清理异常阻止整条用例通过，保留已通过步骤的实际观察', () => {
+  const cleanupIssue = '离线，新增记录未删除'
+  const event = entry('tool/result', {
+    name: resultTool.name,
+    meta: { caserelayResult: { runId: id, steps: [success], cleanupIssue } },
+  })
+  assert.deepEqual(readRun([event, end()], id, 1), {
+    status: 'blocked',
+    text: '1. PASS ' + probeValue,
+    cleanupIssue,
+  })
+  assert.equal(readRun([event, end()], id)?.status, 'unknown')
+})
 
 test('probe tracks its own turn and accepts the tool result before chat ends', () => {
   assert.equal(readRun([end(), prompt], id)?.status, 'running')

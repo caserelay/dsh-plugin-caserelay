@@ -1,0 +1,54 @@
+.caserelay-panel {
+  .page-summary,
+  .page-count,
+  .list-pagination,
+  .page-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .page-summary,
+  .list-pagination {
+    justify-content: space-between;
+    color: var(--dsw-alias-label-secondary);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .page-summary {
+    min-height: 32px;
+    padding: 12px 0;
+  }
+  .page-count {
+    gap: 12px;
+  }
+  .page-count > span + span {
+    color: var(--dsw-alias-label-tertiary);
+  }
+  .list-pagination {
+    padding: 20px 0;
+  }
+  .page-buttons {
+    gap: 4px;
+  }
+  .page-number {
+    min-width: 28px;
+  }
+  .page-position {
+    display: none;
+  }
+  @container (max-width: 500px) {
+    .page-summary .page-buttons {
+      display: none;
+    }
+    .page-buttons .page-number {
+      display: none;
+    }
+    .page-position {
+      display: inline;
+    }
+    .list-pagination {
+      gap: 12px;
+    }
+  }
+}

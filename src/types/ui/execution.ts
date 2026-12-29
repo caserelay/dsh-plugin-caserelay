@@ -2,6 +2,15 @@ import type { Acceptance, CheckSession } from '@/types/execution'
 import type { Environment } from '@/types/project'
 import type { ReactNode } from 'react'
 
+export interface ExecutionPromptProps {
+  value: string
+  onChange: (value: string) => void
+  disabled: boolean
+  task?: Acceptance
+  runId?: string
+  batch?: boolean
+}
+
 export interface RunOptionsProps {
   environments: Environment[]
   environment: string
@@ -26,27 +35,4 @@ export interface AgentTaskProps {
 export interface WaitNoticeProps {
   detach: () => void
   reload: () => void
-}
-
-export interface StepEvidenceProps {
-  session: CheckSession
-  task: Pick<Acceptance, 'actions' | 'count' | 'expected'>
-  id: string
-}
-
-export interface LiveStepsProps extends StepEvidenceProps {
-  started: number
-  label: string
-}
-
-export interface StepGalleryProps extends StepEvidenceProps {
-  available: number[]
-  text: string
-}
-
-export interface PictureProps {
-  onOpen: () => void
-  session: CheckSession
-  id: string
-  step: number
 }

@@ -22,6 +22,9 @@
       margin-bottom: 8px;
     }
   }
+  .draft-summary {
+    white-space: pre-line;
+  }
   .draft-columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));

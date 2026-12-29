@@ -2,6 +2,7 @@ import { saveJob } from '@/host/jobs'
 import { saveReport } from '@/host/reports'
 import { prepareDemo } from '@/host/demo'
 import { saveCase } from '@/host/cases'
+import { saveRule } from '@/host/rules'
 import {
   lstat,
   realpath,
@@ -118,6 +119,11 @@ export async function projectCommand({
       if (!present) throw new Error('请先打开项目。')
       await saveReport(root, JSON.parse(input.slice('save-report '.length)))
       return { kind: 'success', text: '验收报告已保存。' }
+    }
+    if (input.startsWith('save-rule ')) {
+      if (!present) throw new Error('请先打开项目。')
+      await saveRule(root, JSON.parse(input.slice('save-rule '.length)))
+      return { kind: 'success', text: '已更新业务规则。' }
     }
     if (input.startsWith('save-case ')) {
       if (!present) throw new Error('请先打开项目。')

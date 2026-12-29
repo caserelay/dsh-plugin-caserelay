@@ -1,7 +1,7 @@
 import type { outcomes } from '@/shared/reports'
-import type { Acceptance } from '@/types/execution'
+import type { Acceptance, ExecutionNotes } from '@/types/execution'
 
-export interface Report {
+export interface Report extends ExecutionNotes {
   id: string
   batch: string
   total: number

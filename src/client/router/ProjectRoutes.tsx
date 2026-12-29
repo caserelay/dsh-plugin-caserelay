@@ -14,20 +14,21 @@ export function ProjectRoutes({
   project,
   cases,
   session,
-  scope,
-  changeScope,
   busy,
   scrollToTop,
   save,
 }: ProjectRoutesProps) {
-  const { page } = useProjectRouter()
+  const { page, origin, listPage } = useProjectRouter()
+  // 从报告查看、编辑用例时保留列表，避免丢失筛选、展开状态和当前截图。
+  const reportPage =
+    page === 'reports' || page === 'exceptions' ? page : origin?.page
   const queue = useMemo(
     () => (session ? new TaskQueue(session) : undefined),
     [session, project.root],
   )
   useEffect(() => queue?.connect(), [queue])
   const casesActive =
-    page === 'cases' ||
+    page === listPage ||
     page === 'create' ||
     page === 'generate' ||
     page === 'batch' ||
@@ -43,12 +44,13 @@ export function ProjectRoutes({
         ) : (
           <p>请先打开项目会话。</p>
         ))}
-      {(page === 'reports' || page === 'exceptions') &&
+      {(reportPage === 'reports' || reportPage === 'exceptions') &&
         (session ? (
           <ReportsPage
-            key={page}
+            key={reportPage}
             session={session}
-            exceptions={page === 'exceptions'}
+            exceptions={reportPage === 'exceptions'}
+            scrollToTop={scrollToTop}
           />
         ) : (
           <p>请先打开项目会话。</p>
@@ -58,8 +60,6 @@ export function ProjectRoutes({
         {cases && (
           <CaseRoutes
             queue={queue}
-            scope={scope}
-            changeScope={changeScope}
             scrollToTop={scrollToTop}
             session={session}
             project={project}

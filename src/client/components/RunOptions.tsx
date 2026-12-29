@@ -13,7 +13,6 @@ export function RunOptions({
   children,
 }: RunOptionsProps) {
   const id = useId()
-  if (!environments.length) return <p>没有匹配的测试环境。</p>
   const segments = platforms.map((value) => ({
     value,
     label: value === 'pc' ? '电脑端' : '移动端',
@@ -23,7 +22,9 @@ export function RunOptions({
     <>
       <div className="batch-tools run-environment">
         <b>环境</b>
-        {environments.length === 1 ? (
+        {!environments.length ? (
+          <span>没有匹配的测试环境。</span>
+        ) : environments.length === 1 ? (
           <Tag>{environments[0].name}</Tag>
         ) : (
           <FilterMenu

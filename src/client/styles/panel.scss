@@ -1,6 +1,10 @@
 @use "./tasks";
 @use "./generate";
 @use "./cases";
+@use "./rules";
+@use "./pagination";
+@use "./editor";
+@use "./batch";
 @use "./detail";
 @use "./reports";
 .caserelay-panel {
@@ -235,9 +239,6 @@
     label:last-child {
       margin-bottom: 0;
     }
-  }
-  .step-editor section {
-    margin-bottom: 20px;
   }
   .task-text {
     white-space: pre-wrap;

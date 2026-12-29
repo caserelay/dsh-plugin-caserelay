@@ -5,8 +5,18 @@ import {
   readCase,
   validFolder,
 } from '@/shared/cases'
-import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
-import type { CaseFields, CaseItem, SaveCaseRequest } from '@/types/cases'
+import {
+  insideWorkspace,
+  workspaceLocation,
+  runProjectCommand,
+} from '@/client/dsh/project'
+import { readRule, ruleFolder, rulePath } from '@/shared/rules'
+import type {
+  BusinessRule,
+  CaseFields,
+  CaseItem,
+  SaveCaseRequest,
+} from '@/types/cases'
 import type { ClientContext } from '@/types/dsh/client'
 
 export function caseStore(
@@ -54,6 +64,38 @@ export function caseStore(
       await visit('regression', [slug, slug])
     }
     const items: CaseItem[] = []
+    const rules = new Map<
+      string,
+      Promise<Pick<CaseItem, 'rule' | 'ruleSource' | 'ruleError'>>
+    >()
+    async function loadRule(directory: string) {
+      const path = rulePath(directory)
+      try {
+        const reply = await files.readBytes(
+          id,
+          workspaceLocation(root, path),
+          {},
+        )
+        if (!reply.ok && reply.error.code === 'workspace-file/not-found')
+          return {}
+        if (
+          !reply.ok ||
+          !reply.value.eof ||
+          !insideWorkspace(root!, reply.value.absolutePath, path)
+        )
+          throw new Error('无法完整读取业务规则。')
+        const ruleSource = new TextDecoder('utf8', {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(reply.value.data)
+        return { ruleSource, rule: readRule(ruleSource) }
+      } catch (e) {
+        return {
+          ruleError:
+            path + ' · ' + (e instanceof Error ? e.message : '规则读取失败'),
+        }
+      }
+    }
     async function read(path: string) {
       try {
         const relative = 'docs/cases/' + path
@@ -72,7 +114,14 @@ export function caseStore(
           fatal: true,
           ignoreBOM: true,
         }).decode(reply.value.data)
-        items.push({ ...readCase(path, source), version: reply.value.version })
+        const item = readCase(path, source)
+        const directory = ruleFolder(path)
+        if (!rules.has(directory)) rules.set(directory, loadRule(directory))
+        items.push({
+          ...item,
+          version: reply.value.version,
+          ...(await rules.get(directory)),
+        })
       } catch (e) {
         errors.push(path + ' ' + (e instanceof Error ? e.message : '无法读取'))
       }
@@ -115,5 +164,14 @@ export function caseStore(
       throw new Error('无法确认已保存的用例编号，请重新读取列表。')
     return result.text
   }
-  return { load, save }
+  async function saveRule(item: CaseItem, rule: BusinessRule | null) {
+    if (active() !== id) throw new Error('工作区已切换。')
+    const input = {
+      folder: ruleFolder(item.path),
+      previous: item.ruleSource ?? null,
+      rule,
+    }
+    await runProjectCommand(ctx, id, 'save-rule ' + JSON.stringify(input))
+  }
+  return { load, save, saveRule }
 }

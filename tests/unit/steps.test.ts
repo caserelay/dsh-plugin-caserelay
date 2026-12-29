@@ -51,4 +51,7 @@ test('scope execution to the ticket and allowed environment without exposing URL
       prompt.includes('mb'),
   )
   assert.ok(!prompt.includes('secret'))
+  assert.match(prompt, /原始 PNG 截图/)
+  assert.match(prompt, /省略截图保存说明、文件名、路径和大小/)
+  assert.doesNotMatch(prompt, /脱敏|打码/)
 })

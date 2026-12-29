@@ -99,7 +99,9 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
           ) : (
             <b className="check-status">
               <StateDot state={indicator[result.status]} />
-              {labels[result.status]}
+              {result.preconditionBlocked
+                ? '前置条件阻塞'
+                : labels[result.status]}
             </b>
           )}
           {result.status === 'detached' && (
@@ -108,8 +110,7 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
             </Button>
           )}
           {slow && <WaitNotice detach={detach} reload={reload} />}
-          {result.text && !(task && pending) && <p>{result.text}</p>}
-          {task && run?.steps && !pending && (
+          {task && run?.steps && !pending ? (
             <StepGallery
               key={run.id}
               task={task}
@@ -117,7 +118,11 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
               id={run.id}
               available={available}
               text={result.text}
+              preconditionBlocked={result.preconditionBlocked}
+              cleanupIssue={result.cleanupIssue}
             />
+          ) : (
+            result.text && !(task && pending) && <p>{result.text}</p>
           )}
           {warning && (
             <>

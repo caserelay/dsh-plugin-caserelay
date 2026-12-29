@@ -13,6 +13,7 @@ import { ticket } from '@/client/dsh/generation'
 import type { GeneratePageProps } from '@/types/ui/generation'
 
 export function GeneratePage({
+  options,
   session,
   folders,
   store,
@@ -67,6 +68,7 @@ export function GeneratePage({
       </header>
       {proposal ? (
         <DraftReview
+          options={options}
           proposal={proposal}
           store={store}
           saved={saved}
@@ -152,7 +154,7 @@ export function GeneratePage({
                   ? 'Agent 将通过 Ego Lite 独立空间只读访问工单。'
                   : '需要当前会话可通过 Jira 集成读取工单，也可以粘贴正文。'
                 : '仅使用提供的正文和已有用例。'}
-            需求和目标目录的已有用例将发送到当前 DSH 会话，请先移除敏感信息。
+            需求和目标目录的已有用例将发送到当前 DSH 会话。
           </p>
           {error && <p role="alert">{error}</p>}
           <footer>

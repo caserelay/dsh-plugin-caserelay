@@ -1,6 +1,7 @@
 import type { Acceptance, CheckSession } from '@/types/execution'
 import type { Report } from '@/types/reports'
 import type { TaskQueue } from '@/client/tasks/queue'
+import type { BusinessRule } from '@/types/cases'
 
 export interface Dispatch {
   id: string
@@ -19,11 +20,13 @@ export interface JobRow {
 }
 
 export interface Job {
+  rules?: Record<string, BusinessRule>
   id: string
   title: string
   created: number
   revision: number
   kind: 'single' | 'batch'
+  extraPrompt?: string
   state: 'running' | 'paused' | 'finished' | 'stopped'
   note: string
   rows: JobRow[]
@@ -51,5 +54,5 @@ export interface TaskResultProps {
 }
 
 export interface CaseExecutionProps extends TaskViewProps {
-  task: Acceptance
+  task?: Acceptance
 }

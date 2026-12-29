@@ -1,90 +1,99 @@
-import { Disclosure } from '@/client/components/Disclosure'
 import {
   Button,
+  IconChevronDownOutlineRegular,
+  IconChevronUpOutlineRegular,
+  IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
   Input,
-  Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useState, useEffect } from 'react'
-import { outcomes } from '@/shared/reports'
-import { StepGallery } from '@/client/components/StepEvidence'
+import { useState, useEffect, useRef } from 'react'
+import { summarizeOutcomes } from '@/shared/reports'
+import { Pagination, PageSummary } from '@/client/components/Pagination'
+import { paginateReports } from '@/client/utils/reportPagination'
+import { ReportBody, ReportStatus } from '@/client/components/ReportBody'
 import { detailRoute } from '@/client/router/routes'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import type { Report } from '@/types/reports'
+import type { CaseOrigin } from '@/types/ui/routes'
 import type { ReportRowProps, ReportsPageProps } from '@/types/ui/reports'
 
-function ReportRow({ report, session }: ReportRowProps) {
-  const { navigate } = useProjectRouter()
+function ReportRow({ report, session, titleRef, openCase }: ReportRowProps) {
   const [open, toggle] = useState(false)
-  const { id, title, path, status, available, actions, expected, text } = report
+  const { title, path } = report
   return (
     <article>
-      <header>
-        <div>
-          <strong>{title}</strong>
+      <header className="report-heading">
+        <div className="report-title">
+          <div>
+            <button
+              type="button"
+              className="case-title-link"
+              ref={titleRef}
+              title="查看用例详情"
+              onClick={openCase}
+            >
+              {title}
+            </button>
+            <ReportStatus report={report} />
+          </div>
           <small>{path}</small>
         </div>
-        <div className="batch-tools">
-          <Tag tone={status === 'passed' ? 'success' : 'neutral'}>
-            {outcomes[status]}
-          </Tag>
+        <div className="report-actions">
+          <Button
+            size="sm"
+            icon={<IconRefreshOutlineRegular />}
+            onClick={openCase}
+          >
+            打开用例复测
+          </Button>
           <Button
             size="sm"
             variant="outline"
+            icon={
+              open ? (
+                <IconChevronUpOutlineRegular />
+              ) : (
+                <IconChevronDownOutlineRegular />
+              )
+            }
             aria-expanded={open}
             onClick={() => toggle(!open)}
           >
             {open ? '收起' : '查看报告'}
           </Button>
-          <Button size="sm" onClick={() => navigate(detailRoute(path))}>
-            打开用例复测
-          </Button>
         </div>
       </header>
-      {open && (
-        <div className="report-body">
-          <small>任务编号 {id}</small>
-          <h3>实际结果</h3>
-          <p className="task-text">{text}</p>
-          {available.length !== actions.length && (
-            <p role="alert">
-              无可读截图的步骤：
-              {actions
-                .map((_, i) => i + 1)
-                .filter((n) => !available.includes(n))
-                .join('、')}
-            </p>
-          )}
-          <StepGallery
-            task={{ actions, count: actions.length, expected }}
-            session={session}
-            id={id}
-            text={text}
-            available={available}
-          />
-          <Disclosure title="查看全部操作与预期">
-            <ol>
-              {actions.map((action, i) => (
-                <li key={i}>
-                  {action}
-                  <p>预期：{expected[i]}</p>
-                </li>
-              ))}
-            </ol>
-          </Disclosure>
-        </div>
-      )}
+      {open && <ReportBody report={report} session={session} />}
     </article>
   )
 }
 
-export function ReportsPage({ session, exceptions }: ReportsPageProps) {
+export function ReportsPage({
+  session,
+  exceptions,
+  scrollToTop,
+}: ReportsPageProps) {
+  const { page: activePage, origin, navigate } = useProjectRouter()
+  const source = exceptions ? 'exceptions' : 'reports'
+  const [restored, setRestored] = useState<CaseOrigin>()
+  const targetId =
+    origin?.page === source && origin !== restored ? origin.reportId : undefined
+  const target = useRef<HTMLButtonElement>(null)
   const [query, setQuery] = useState('')
   const [reports, setReports] = useState<Report[]>([])
   const [errors, setErrors] = useState<string[]>([])
   const [version, refresh] = useState(0)
   const [loading, setLoading] = useState(true)
-  const [limit, more] = useState(10)
+  const [requested, setPage] = useState(1)
+  const [size, setSize] = useState(10)
+  function changePage(next: number) {
+    setPage(next)
+    scrollToTop()
+  }
+  function search(value: string) {
+    setQuery(value)
+    setPage(1)
+  }
   useEffect(
     () => session.reports.subscribe(() => refresh((v) => v + 1)),
     [session],
@@ -111,30 +120,26 @@ export function ReportsPage({ session, exceptions }: ReportsPageProps) {
       stale = true
     }
   }, [version, session])
-  const batches = new Map<string, Report[]>()
-  for (const item of reports) {
-    const group = batches.get(item.batch) ?? []
-    group.push(item)
-    batches.set(item.batch, group)
-  }
-  const needle = query.trim().toLowerCase()
-  function matches(item: Report) {
-    return (
-      (!exceptions || item.status !== 'passed') &&
-      [
-        item.title,
-        item.path,
-        item.environment,
-        item.platform,
-        item.batch,
-        item.id,
-        outcomes[item.status],
-      ].some((v) => v.toLowerCase().includes(needle))
-    )
-  }
-  const groups = [...batches.values()].filter((rows) => rows.some(matches))
+  const {
+    page,
+    pages,
+    rows: groups,
+    first,
+    last,
+    total,
+  } = paginateReports(reports, { query, exceptions, requested, size, targetId })
+  const navigation = { label: '报告', page, pages, change: changePage }
+  useEffect(() => {
+    if (activePage !== source || loading) return
+    // 数据更新可能改变原报告所在页。定位完成后保留新页码，后续翻页不再受返回目标影响。
+    if (page !== requested) setPage(page)
+    if (!targetId) return
+    setRestored(origin)
+    target.current?.focus({ preventScroll: true })
+    target.current?.scrollIntoView({ block: 'center' })
+  }, [activePage, source, targetId, loading, page, requested, origin])
   return (
-    <section className="reports-page">
+    <section className="reports-page" hidden={activePage !== source}>
       <header>
         <h2>{exceptions ? '异常报告' : '验收报告'}</h2>
         <Button
@@ -151,30 +156,32 @@ export function ReportsPage({ session, exceptions }: ReportsPageProps) {
         aria-label="搜索报告"
         placeholder="搜索标题、用例路径、环境、状态或任务编号"
         value={query}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          more(10)
-        }}
+        onChange={(e) => search(e.target.value)}
       />
       {errors.length > 0 && <p role="alert">{errors.join('、')}</p>}
-      <p role="status">
-        {loading
-          ? '正在读取报告…'
-          : groups.length
-            ? groups.length + ' 次验收'
-            : query || exceptions
-              ? '没有匹配的报告'
-              : '暂无验收报告，执行用例后会自动保存。'}
-      </p>
-      {groups.slice(0, limit).map((rows) => {
-        const first = rows[0]
-        const passed = rows.filter((r) => r.status === 'passed').length
+      <PageSummary
+        {...navigation}
+        count={total + ' 个批次'}
+        first={first}
+        last={last}
+        loading={loading}
+        clear={query ? () => search('') : undefined}
+      />
+      {!loading && !total && (
+        <p>
+          {query || exceptions
+            ? '没有匹配的报告'
+            : '暂无验收报告，执行用例后会自动保存。'}
+        </p>
+      )}
+      {groups.map(({ rows, visible }) => {
+        const { batch, environment, platform, total: batchSize } = rows[0]
+        const { summary } = summarizeOutcomes(rows)
         return (
-          <section key={first.batch} className="report-group">
+          <section key={batch} className="report-group">
             <header>
               <b>
-                {first.environment} ·{' '}
-                {first.platform === 'pc' ? '电脑端' : '移动端'}
+                {environment} · {platform === 'pc' ? '电脑端' : '移动端'}
               </b>
               <time>
                 {new Date(rows[rows.length - 1].started).toLocaleString(
@@ -182,23 +189,39 @@ export function ReportsPage({ session, exceptions }: ReportsPageProps) {
                 )}
               </time>
             </header>
-            {first.total > 1 && (
+            {batchSize > 1 && (
               <p>
-                批次 {first.batch.slice(0, 8)} · 已记录 {rows.length} /{' '}
-                {first.total} · 通过 {passed} · 异常 {rows.length - passed}
+                批次 {batch.slice(0, 8)} · 已记录 {rows.length} / {batchSize} ·{' '}
+                {summary}
               </p>
             )}
-            {rows
-              .filter(matches)
-              .reverse()
-              .map((report) => (
-                <ReportRow key={report.id} report={report} session={session} />
-              ))}
+            {visible.map((report) => (
+              <ReportRow
+                key={report.id}
+                report={report}
+                session={session}
+                titleRef={targetId === report.id ? target : undefined}
+                openCase={() =>
+                  navigate(detailRoute(report.path), {
+                    page: source,
+                    reportId: report.id,
+                  })
+                }
+              />
+            ))}
           </section>
         )
       })}
-      {groups.length > limit && (
-        <Button onClick={() => more((n) => n + 10)}>加载更多</Button>
+      {!loading && total > 0 && (
+        <Pagination
+          {...navigation}
+          unit="批"
+          size={size}
+          resize={(next) => {
+            setSize(next)
+            changePage(1)
+          }}
+        />
       )}
     </section>
   )

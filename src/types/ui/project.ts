@@ -16,7 +16,6 @@ export interface CaseRelayPanelProps extends DirectorySlot {
 }
 
 export interface ProjectNavigationProps {
-  hasBatch: boolean
   busy: boolean
   switchProject: () => void
   refresh: () => void

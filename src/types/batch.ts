@@ -1,9 +1,10 @@
-import type { CaseItem } from '@/types/cases'
+import type { CaseItem, CaseTarget } from '@/types/cases'
 import type { Acceptance } from '@/types/execution'
 
 export interface BatchScope {
   title: string
   items: CaseItem[]
+  groupStage?: CaseTarget['stage']
   linked?: CaseItem[]
 }
 

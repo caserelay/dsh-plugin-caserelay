@@ -1,4 +1,8 @@
-import { parseReceipt, resultToolName } from '@/shared/result'
+import {
+  actualInstruction,
+  parseReceipt,
+  resultToolName,
+} from '@/shared/result'
 import { storeReceipt } from '@/host/jobs'
 import { currentTask } from '@/host/task'
 import type { ToolExecution } from '@/types/dsh/host'
@@ -15,8 +19,17 @@ export const resultTool = {
     required: ['runId', 'steps'],
     properties: {
       runId: { type: 'string', description: '当前 CaseRelay 请求中的 UUID' },
+      preconditionBlocked: {
+        type: 'string',
+        description: '仅在用例第 1 步开始前受阻时填写原因，此时 steps 传 []。',
+      },
+      cleanupIssue: {
+        type: 'string',
+        description: '仅在用例数据清理未完成时填写残留和原因。',
+      },
       steps: {
         type: 'array',
+        description: '仅提交实际执行或受阻的步骤，阻塞后不再追加记录。',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -26,7 +39,7 @@ export const resultTool = {
             actual: {
               type: 'string',
               description:
-                '该步实际观察或失败、阻塞原因。连接检查通过时填写实际占位文字。',
+                actualInstruction + '连接检查通过时填写实际占位文字。',
             },
           },
         },
@@ -42,14 +55,12 @@ export const resultTool = {
   },
   async execute(args: unknown, exec: ToolExecution) {
     const task = await currentTask(exec)
-    if (
-      task.kind === 'drafts' ||
-      parseReceipt(args, task.count).runId !== task.id
-    )
+    const receipt = parseReceipt(args, task.count)
+    if (task.kind === 'drafts' || receipt.runId !== task.id)
       throw new Error('当前会话的执行任务与 runId 不匹配。')
     const cwd = exec.agent?.session.header?.cwd
     if (task.jobId && cwd && task.count)
-      await storeReceipt(cwd, task.jobId, parseReceipt(args, task.count))
+      await storeReceipt(cwd, task.jobId, receipt)
     return true
   },
 }

@@ -49,6 +49,7 @@
   }
   .detail-summary {
     margin: 8px 0 0;
+    white-space: pre-line;
     opacity: 1;
     color: var(--dsw-alias-label-secondary);
   }
@@ -124,6 +125,74 @@
       }
     }
   }
+  .detail-steps,
+  .detail-reports {
+    > h2 {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      margin: 0 0 14px;
+      font-size: 18px;
+      span {
+        font-size: 13px;
+        font-weight: 400;
+        color: var(--dsw-alias-label-secondary);
+      }
+    }
+  }
+  .detail-reports {
+    padding-top: 18px;
+    border-top: var(--detail-divider);
+    scroll-margin-top: 16px;
+    > p {
+      font-size: 14px;
+      color: var(--dsw-alias-label-secondary);
+    }
+  }
+  .case-report-list {
+    border: var(--detail-divider);
+    border-radius: 12px;
+    overflow: hidden;
+    margin-bottom: 12px;
+    article + article {
+      border-top: var(--detail-divider);
+    }
+    .report-body {
+      margin: 0 16px 14px;
+    }
+  }
+  .case-report-toggle {
+    display: grid;
+    grid-template-columns: minmax(6em, max-content) minmax(0, 1fr) auto auto;
+    scroll-margin-block: 12px;
+    align-items: center;
+    gap: 4px 12px;
+    width: 100%;
+    padding: 14px 16px;
+    text-align: start;
+    font: inherit;
+    font-size: 14px;
+    color: inherit;
+    background: none;
+    border: 0;
+    cursor: pointer;
+    > [data-tone] {
+      justify-self: start;
+    }
+    &:hover,
+    &[aria-expanded="true"] {
+      background: color-mix(in srgb, currentColor 4%, transparent);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--case-link);
+      outline-offset: -2px;
+    }
+    time,
+    > svg {
+      color: var(--dsw-alias-label-secondary);
+      font-size: 13px;
+    }
+  }
   .detail-body {
     > section {
       padding: 18px 0;
@@ -154,25 +223,18 @@
         margin: 0;
       }
     }
-    .detail-steps {
-      > h2 {
-        display: flex;
-        align-items: baseline;
-        gap: 10px;
-        margin: 0 0 14px;
-        font-size: 18px;
-        span {
-          font-size: 13px;
-          font-weight: 400;
-          color: var(--dsw-alias-label-secondary);
-        }
-      }
-      .step-card:last-child {
-        margin-bottom: 0;
-      }
+    .detail-steps .step-card:last-child {
+      margin-bottom: 0;
     }
   }
   @container (max-width: 640px) {
+    .case-report-toggle {
+      grid-template-columns: max-content minmax(0, 1fr) auto;
+      padding: 12px;
+      time {
+        grid-area: 2 / 2;
+      }
+    }
     .detail-breadcrumb {
       order: 1;
       width: 100%;
