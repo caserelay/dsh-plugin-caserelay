@@ -8,13 +8,13 @@ import { useState, type ReactNode } from 'react'
 import { CaseMarkdown } from './CaseMarkdown'
 import { ReportStatus } from './ReportBody'
 import { TaskResult } from './TaskResult'
-import { jobPrompt, jobTask, runnable } from '@/shared/jobs'
+import { canRerun, jobPrompt, jobTask, runnable } from '@/shared/jobs'
 import { outcomes } from '@/shared/reports'
 import type { Job, JobRow, TaskCardProps } from '@/types/jobs'
 
 interface TaskDetailsProps extends TaskCardProps {
   defaultOpen: boolean
-  caseLink: (row: JobRow) => ReactNode
+  caseLink: (row: JobRow, sequence: number) => ReactNode
 }
 
 function TaskRules({ job }: { job: Job }) {
@@ -72,7 +72,7 @@ export function TaskDetails({
   const [expanded, setExpanded] = useState<string | null>()
   const lastResult = job.rows.filter((row) => row.status).at(-1)
   const autoOpen =
-    job.state === 'paused' && lastResult?.status === 'unknown'
+    job.state === 'paused' && lastResult && canRerun(lastResult.status)
       ? lastResult.path
       : undefined
   const prompt = jobPrompt(job)
@@ -108,7 +108,7 @@ export function TaskDetails({
       {panel === 'rules' && <TaskRules job={job} />}
       {panel === 'prompt' && <p className="task-text">{prompt}</p>}
       {panel === 'cases' &&
-        job.rows.map((row) => {
+        job.rows.map((row, rowIndex) => {
           const report = row.run && reports[row.run.id]
           const open =
             (expanded === undefined ? autoOpen : expanded) === row.path
@@ -117,7 +117,7 @@ export function TaskDetails({
               <header>
                 <div className="task-case">
                   <div>
-                    {caseLink(row)}
+                    {caseLink(row, rowIndex + 1)}
                     {report ? (
                       <ReportStatus report={report} />
                     ) : (
@@ -129,7 +129,8 @@ export function TaskDetails({
                   <small>{row.path}</small>
                   {row.reason && <small>{row.reason}</small>}
                 </div>
-                {row.status && row.run && (
+                {row.status && !report && <small>无关联报告</small>}
+                {row.status && row.run && report && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -147,7 +148,7 @@ export function TaskDetails({
                   </Button>
                 )}
               </header>
-              {row.status && row.run && open && (
+              {row.status && row.run && report && open && (
                 <TaskResult
                   key={row.run.id}
                   queue={queue}

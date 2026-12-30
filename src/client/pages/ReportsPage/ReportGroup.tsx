@@ -1,17 +1,19 @@
-import { Button, Checkbox, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState, useRef } from 'react'
+import { useCatalog } from '@/client/hooks/useCases'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { paths } from '@/client/router/routes'
-import { summarizeOutcomes } from '@/shared/reports'
-import { formatBatchTitle } from '@/client/utils/batch'
-import { acceptanceResult, canRetest } from '@/shared/retests'
+import { canRetest } from '@/shared/retests'
+import { ReportHeader } from './ReportHeader'
 import { ReportRow } from './ReportRow'
 import { RetestForm } from './RetestForm'
+import { ReportCheck } from './ReportSelection'
 import type { ReportGroupProps } from '@/types/ui/reports'
 
 export function ReportGroup({
   rows,
   visible,
+  selection,
   index,
   queue,
   session,
@@ -21,91 +23,36 @@ export function ReportGroup({
   expand,
 }: ReportGroupProps) {
   const { navigate } = useProjectRouter()
+  const { casePaths, loading } = useCatalog()
   const group = useRef<HTMLElement>(null)
   function started() {
     if (!group.current) return
     setConfirm([])
-    select([])
+    selection.toggle(preview, false)
     if (!group.current.closest('[hidden]')) navigate(paths.tasks)
   }
-  const [selection, select] = useState<string[]>([])
   const [confirm, setConfirm] = useState<string[]>([])
-  const { batch, environment, platform, total, retest } = rows[0]
-  const root = index.originals.get(retest?.batch ?? batch)
-  // 只复测整单中的一条用例时，仍展示原批次的标题和结论。
-  const single = root?.kind === 'single'
-  const groupTitle = single
-    ? retest
-      ? '单条复测'
-      : '单条执行'
-    : formatBatchTitle(root?.title ?? '批次 ' + batch.slice(0, 8))
-  const result = root && !single && acceptanceResult(root, index)
-  const hasRetests = rows.some(
-    (r) => (index.byReport.get(r.id)?.attempts.length ?? 0) > 1,
+  const candidates = visible.filter(
+    (r) => casePaths.has(r.path) && canRetest(r, index.byReport.get(r.id)),
   )
-  const showRun =
-    !single && !exceptions && (retest || (total > 1 && (!root || hasRetests)))
-  const candidates = visible.filter((r) =>
-    canRetest(r, index.byReport.get(r.id)),
-  )
-  const selected = candidates.filter((r) => selection.includes(r.id))
+  const selected = candidates.filter((r) => selection.selected.has(r))
   const preview = candidates.filter((r) => confirm.includes(r.id))
-  const all = selected.length === candidates.length
   const pending = confirm.length > 0 && preview.length === confirm.length
 
   return (
     <section className="report-group" ref={group}>
-      <header>
-        <div className="group-name">
-          {!single && retest && <Tag tone="info">复测</Tag>}
-          <b>{groupTitle}</b>
-          <small>
-            {environment} · {platform.toUpperCase() || '未指定平台'} ·{' '}
-            {rows[0].batchId?.slice(-8) ?? batch.slice(0, 8)}
-          </small>
-        </div>
-        <time>
-          {new Date(rows[rows.length - 1].started).toLocaleString('zh-CN')}
-        </time>
-      </header>
-      {result && (
-        <div className="acceptance-result">
-          <b>整单结论</b>
-          <Tag tone={result.tone}>{result.label}</Tag>
-          <span>{result.summary}</span>
-          {!showRun && !exceptions && total > 1 && (
-            <small>
-              已记录 {rows.length} / {total}
-            </small>
-          )}
-          {retest && (
-            <button
-              type="button"
-              className="case-title-link"
-              onClick={() => jump(retest.original)}
-            >
-              原批次{' '}
-              {rows[0].originalBatchId?.slice(-8) ?? retest.batch.slice(0, 8)}
-            </button>
-          )}
-        </div>
-      )}
-      {showRun && (
-        <p>
-          {retest ? '本次复测' : '本次执行'} · 已记录 {rows.length} / {total} ·{' '}
-          {summarizeOutcomes(rows).summary}
-        </p>
-      )}
+      <ReportHeader
+        rows={rows}
+        index={index}
+        exceptions={exceptions}
+        jump={jump}
+      />
       {exceptions && !pending && candidates.length > 0 && (
         <div className="retest-tools">
-          <Checkbox
+          <ReportCheck
+            selection={selection}
+            items={candidates}
             label={'全选可复测项（' + candidates.length + '）'}
-            checked={all}
-            indeterminate={!all && !!selected.length}
-            onChange={(checked) => {
-              select(checked ? candidates.map((r) => r.id) : [])
-              setConfirm([])
-            }}
           />
           <Button
             size="sm"
@@ -127,12 +74,13 @@ export function ReportGroup({
           cancel={() => setConfirm([])}
         />
       )}
-      <div hidden={exceptions && pending}>
-        {visible.map((report) => {
+      <div>
+        {visible.map((report, rowIndex) => {
           const history = index.byReport.get(report.id)
           return (
             <ReportRow
               key={report.id}
+              sequence={rowIndex + 1}
               report={report}
               session={session}
               history={history}
@@ -140,16 +88,16 @@ export function ReportGroup({
               jump={jump}
               target={targetId === report.id}
               expand={expand}
-              checked={selected.some((r) => r.id === report.id)}
-              onCheck={(checked) => {
-                select((old) =>
-                  checked
-                    ? [...old, report.id]
-                    : old.filter((id) => id !== report.id),
-                )
-                setConfirm([])
-              }}
+              checked={selection.selected.has(report)}
+              onCheck={(value) => selection.toggle([report], value)}
               onRetest={() => setConfirm([report.id])}
+              caseExists={loading ? undefined : casePaths.has(report.path)}
+              onDelete={async () => {
+                await session.reports.remove(report)
+                setConfirm([])
+                selection.toggle([report], false)
+                await queue.reload()
+              }}
             />
           )
         })}

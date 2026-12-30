@@ -2,6 +2,23 @@ import { readStepResults } from '@/shared/step-results'
 export { readStepResults } from '@/shared/step-results'
 import type { Report } from '@/types/reports'
 
+// 新报告带有中文原因，旧报告可能只有 DSH 的原始错误。
+export function describeExecutionError(text: string) {
+  const source = text.trim()
+  const reason =
+    /^(模型通信失败|模型请求超时|DSH 回合未完成)(?:（([\s\S]+)）。)?$/.exec(
+      source,
+    )
+  if (reason) return { title: reason[1], detail: reason[2] ?? '' }
+  return {
+    title:
+      source === 'DeepSeek Messages transport failed'
+        ? '模型通信失败'
+        : '执行异常',
+    detail: source,
+  }
+}
+
 // 只有明确的中止位置才能判定后续未执行。缺少截图或回执本身并不代表未执行。
 export function stepPlan(
   text: string,

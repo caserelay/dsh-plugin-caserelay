@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useContext, useMemo, useState, useEffect } from 'react'
 import type { CaseItem, CaseStore, RuleFile } from '@/types/cases'
 import type { Project } from '@/types/project'
 
@@ -7,6 +7,10 @@ export function useCases(store: CaseStore | undefined, project: Project) {
   const [ruleErrors, setRuleErrors] = useState<string[]>([])
   const [folders, setFolders] = useState<string[]>([])
   const [items, setItems] = useState<CaseItem[]>([])
+  const casePaths = useMemo(
+    () => new Set(items.map((item) => item.path)),
+    [items],
+  )
   const [errors, setErrors] = useState<string[]>([])
   const [message, setMessage] = useState('')
   const [revision, refresh] = useState(0)
@@ -53,6 +57,7 @@ export function useCases(store: CaseStore | undefined, project: Project) {
     ruleErrors,
     folders,
     items,
+    casePaths,
     errors,
     loading,
     message,

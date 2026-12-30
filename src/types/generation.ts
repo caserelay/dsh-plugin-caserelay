@@ -17,6 +17,7 @@ export interface GenerationRequest {
   key: string
   folder: string
   existing: CaseItem[]
+  platforms: string[]
 }
 
 export interface Draft {

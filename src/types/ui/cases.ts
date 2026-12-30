@@ -23,6 +23,7 @@ export interface CaseListItemProps {
   onCheck: (checked: boolean) => void
   onOpen: () => void
   onEdit: () => void
+  onDelete: () => Promise<void>
   onCategory: (category: string) => void
   onTag: (tag: string) => void
 }
@@ -40,6 +41,7 @@ export interface CaseListPageProps {
   loading: boolean
   message: string
   edit: (item: CaseItem | 'new') => void
+  remove: CaseStore['remove']
   scrollToTop: () => void
   resetVersion: number
 }

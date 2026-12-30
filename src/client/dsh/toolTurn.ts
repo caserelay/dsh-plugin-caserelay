@@ -95,13 +95,24 @@ export function readToolTurn(
       const reason = data.reason
       if (reason?.kind === 'aborted' || reason?.kind === 'interrupted')
         return { status: 'cancelled', text: '本次任务已中断。' }
-      if (reason?.kind !== 'completed')
+      // 回合异常只能说明执行未完成，业务失败必须来自用例回执。
+      if (reason?.kind !== 'completed') {
+        const detail = reason?.error?.message?.replace(/[\r\n]+/g, ' ').trim()
+        const reasonText =
+          reason?.error?.code === 'TRANSPORT'
+            ? '模型通信失败'
+            : reason?.error?.code === 'TIMEOUT'
+              ? '模型请求超时'
+              : 'DSH 回合未完成'
         return {
-          status: 'failed',
+          status: 'error',
           text:
-            reason?.error?.message ||
-            '任务未完成（' + (reason?.kind || '未知原因') + '）。',
+            reasonText +
+            '（' +
+            (detail || reason?.error?.code || reason?.kind || '未知原因') +
+            '）。',
         }
+      }
       return {
         status: 'unknown',
         text: 'Agent 已结束，但未收到 CaseRelay 工具回传的结果。请检查插件和当前会话。',

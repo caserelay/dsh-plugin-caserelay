@@ -7,7 +7,13 @@ import type { EnvironmentDraft, Project } from '@/types/project'
 export type Page = keyof typeof paths
 
 export type CaseOrigin =
-  | { page: 'tasks'; jobId: string; rowPath?: string }
+  | {
+      page: 'tasks'
+      jobId: string
+      rowPath?: string
+      historyPage: number
+      pageSize: number
+    }
   | { page: 'reports' | 'exceptions'; reportId: string; expand?: boolean }
 
 export interface CaseRoutesProps {
@@ -19,6 +25,7 @@ export interface CaseRoutesProps {
 }
 
 export interface ProjectRoutesProps {
+  queue?: TaskQueue
   project: Project
   cases?: CaseStore
   session?: CheckSession

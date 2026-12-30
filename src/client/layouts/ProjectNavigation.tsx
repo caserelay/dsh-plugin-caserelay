@@ -5,11 +5,26 @@ import {
   Menu,
   IconChevronDownOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
+import type { TaskQueue } from '@/client/tasks/queue'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import type { ProjectNavigationProps } from '@/types/ui/project'
 
+function TaskIndicator({ queue }: { queue: TaskQueue }) {
+  const running = useSyncExternalStore(queue.subscribe, queue.hasRunningTask)
+  if (!running) return null
+  return (
+    <span
+      className="task-indicator"
+      role="img"
+      aria-label="有任务正在执行"
+      title="有任务正在执行"
+    />
+  )
+}
+
 export function ProjectNavigation({
+  queue,
   busy,
   switchProject,
   refresh,
@@ -63,6 +78,7 @@ export function ProjectNavigation({
     },
     {
       label: '任务',
+      indicator: queue && <TaskIndicator queue={queue} />,
       items: [
         {
           id: paths.tasks,
@@ -116,7 +132,7 @@ export function ProjectNavigation({
   ]
   return (
     <nav aria-label="项目功能" className="project-nav">
-      {groups.map(({ label, items }) => {
+      {groups.map(({ label, items, indicator }) => {
         const expanded = open === label
         const active = items.some((item) => item.id === page)
         if (items.length === 1)
@@ -131,7 +147,10 @@ export function ProjectNavigation({
                 items[0].action?.()
               }}
             >
-              {label}
+              <span className="nav-label">
+                {label}
+                {indicator}
+              </span>
             </Button>
           )
         return (

@@ -5,6 +5,7 @@ import {
   IconFolderOpenOutlineRegular,
   Tag,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { DeleteButton } from '@/client/components/DeleteButton'
 import { CaseReferences } from '@/client/components/CaseReferences'
 import { stageLabels, stageOf } from '@/client/utils/caseFilters'
 import type { CaseListItemProps } from '@/types/ui/cases'
@@ -23,6 +24,7 @@ export function CaseListItem({
   onCheck,
   onOpen,
   onEdit,
+  onDelete,
   onCategory,
   onTag,
 }: CaseListItemProps) {
@@ -38,23 +40,18 @@ export function CaseListItem({
         onChange={onCheck}
       />
       <div className="case-heading">
-        {!grouped && (
-          <Tag tone={stage === 'jira' ? 'info' : 'success'}>
-            {stageLabels[stage]}
-          </Tag>
-        )}
         <h2>
           <button type="button" onClick={onOpen} title="查看用例详情">
             {item.title}
           </button>
         </h2>
         <CaseReferences item={item} showJira={!grouped || stage !== 'jira'} />
+        {!grouped && (
+          <Tag tone={stage === 'jira' ? 'info' : 'success'}>
+            {stageLabels[stage]}
+          </Tag>
+        )}
       </div>
-      {item.summary && (
-        <p className="case-description" title={item.summary}>
-          {item.summary}
-        </p>
-      )}
       <div className="case-meta">
         {tags.length > 0 && (
           <div className="case-tags">
@@ -95,10 +92,14 @@ export function CaseListItem({
           {item.category}
         </button>
       </div>
+      {item.summary && (
+        <p className="case-description" title={item.summary}>
+          {item.summary}
+        </p>
+      )}
       <div className="case-actions">
         {!grouped && (
           <Button
-            className="case-view"
             size="sm"
             variant="outline"
             aria-label={'查看用例 ' + item.path}
@@ -115,6 +116,12 @@ export function CaseListItem({
         >
           编辑
         </Button>
+        <DeleteButton
+          kind="用例"
+          title={item.title}
+          detail={item.path}
+          onConfirm={onDelete}
+        />
       </div>
     </article>
   )

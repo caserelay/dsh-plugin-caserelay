@@ -5,12 +5,12 @@ import { workspaceActions } from '@/client/dsh/workspaces'
 import { caseStore } from '@/client/dsh/cases'
 import { useMemo, useSyncExternalStore } from 'react'
 import { requestProject } from '@/client/dsh/project'
-import { createSessionStore } from '@/client/dsh/session'
+import type { SessionStore } from '@/client/dsh/session'
 import { CaseRelayPanel } from '@/client/layouts/CaseRelayPanel'
 import type { ClientContext, DirectorySlot } from '@/types/dsh/client'
 
-export function createMainPanel(ctx: ClientContext) {
-  const { subscribe, active, check } = createSessionStore(ctx)
+export function createMainPanel(ctx: ClientContext, sessions: SessionStore) {
+  const { subscribe, active, check, activity } = sessions
   const actions = workspaceActions(ctx)
   return function Main({ renderFactorySlot }: DirectorySlot) {
     const id = useSyncExternalStore(subscribe, active)
@@ -37,6 +37,7 @@ export function createMainPanel(ctx: ClientContext) {
             return requestProject(ctx, id, command)
           }}
           check={session}
+          activity={activity}
         />
       </MemoryRouter>
     )

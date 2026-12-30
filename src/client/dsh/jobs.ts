@@ -8,7 +8,11 @@ import {
 import type { ClientContext } from '@/types/dsh/client'
 import type { Job } from '@/types/jobs'
 
-export function jobStore(ctx: ClientContext, sessionId: string) {
+export function jobStore(
+  ctx: ClientContext,
+  sessionId: string,
+  isCurrent = () => true,
+) {
   const files = ctx.remote.workspaceFiles
   async function read(folder: string, id: string) {
     if (!reportId.test(id)) throw new Error('无效任务编号。')
@@ -60,6 +64,16 @@ export function jobStore(ctx: ClientContext, sessionId: string) {
         }
       }
       return { jobs: jobs.sort((a, b) => b.created - a.created), errors }
+    },
+    async remove(target: Job | Job[]) {
+      if (!isCurrent()) throw new Error('工作区已切换，请刷新后重试。')
+      const jobs = Array.isArray(target) ? target : [target]
+      const refs = jobs.map(({ id, revision }) => ({ id, revision }))
+      await runProjectCommand(
+        ctx,
+        sessionId,
+        'delete-job ' + JSON.stringify(refs),
+      )
     },
     save: (job: Job) =>
       runProjectCommand(ctx, sessionId, 'save-job ' + JSON.stringify(job)),

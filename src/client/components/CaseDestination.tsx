@@ -1,6 +1,10 @@
-import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconFolderOpenOutlineRegular,
+  SegmentedControl,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import { useId } from 'react'
 import { ChoiceInput } from '@/client/components/ChoiceInput'
-import { FilterMenu } from '@/client/components/FilterMenu'
 import { stageLabels, textOptions } from '@/client/utils/caseFilters'
 import type { CaseTargetProps } from '@/types/ui/cases'
 
@@ -12,39 +16,56 @@ export function CaseDestination({
   busy,
   children,
 }: CaseTargetProps) {
+  const stageId = useId()
+  const tabId = stageId + '-' + target.stage
   return (
     <>
-      <div className="batch-tools case-stage">
-        <b>测试阶段</b>
-        {locked || busy ? (
+      <div className="case-stage">
+        <span>测试阶段</span>
+        {locked ? (
           <Tag>{stageLabels[target.stage]}</Tag>
         ) : (
-          <FilterMenu
+          <SegmentedControl
+            id={stageId}
             label="测试阶段"
-            clearable={false}
-            options={Object.values(stageLabels)}
-            value={stageLabels[target.stage]}
-            onChange={(value) =>
-              change({
-                ...target,
-                stage: value === stageLabels.jira ? 'jira' : 'regression',
-              })
-            }
+            value={target.stage}
+            options={[
+              { value: 'jira', label: stageLabels.jira },
+              { value: 'regression', label: stageLabels.regression },
+            ]}
+            disabled={busy}
+            onChange={(stage) => change({ ...target, stage })}
           />
+        )}
+      </div>
+      <div
+        className="case-destination"
+        role={locked ? undefined : 'tabpanel'}
+        id={locked ? undefined : tabId + '-panel'}
+        aria-labelledby={locked ? undefined : tabId}
+      >
+        {target.stage === 'regression' && (
+          <div className="editor-folders" role="group" aria-label="回归目录">
+            <CaseFolders
+              target={target}
+              folders={folders}
+              change={change}
+              busy={busy}
+            />
+            <p className="folder-preview">
+              <IconFolderOpenOutlineRegular size={15} />
+              保存目录
+              <span>
+                regression<span>/</span>
+                {target.module || <span>业务模块</span>}
+                <span>/</span>
+                {target.feature || <span>子功能</span>}
+              </span>
+            </p>
+          </div>
         )}
         {children}
       </div>
-      {target.stage === 'regression' && (
-        <>
-          <CaseFolders
-            target={target}
-            folders={folders}
-            change={change}
-            busy={busy}
-          />
-          <p>可选已有目录，或用小写英文、数字和连字符新建。</p>
-        </>
-      )}
     </>
   )
 }
@@ -54,10 +75,7 @@ export function CaseFolders({
   folders,
   change,
   busy,
-  showHelp,
-}: Pick<CaseTargetProps, 'target' | 'folders' | 'change' | 'busy'> & {
-  showHelp?: boolean
-}) {
+}: Pick<CaseTargetProps, 'target' | 'folders' | 'change' | 'busy'>) {
   const paths = folders.map((folder) => folder.split('/'))
   const modules = textOptions(paths.map((parts) => parts[1]))
   const features = textOptions(
@@ -70,12 +88,10 @@ export function CaseFolders({
       <ChoiceInput
         folder
         label="业务模块"
-        help={
-          showHelp
-            ? '选择已有模块或输入新目录名，例如 tasks。目录名可用小写英文和数字，单词间用连字符分隔。'
-            : undefined
+        help="选择已有模块，或输入新的模块名。可用小写字母和数字，单词之间用连字符分隔，例如 order-list。"
+        placeholder={
+          modules.length ? '选择或输入模块名，如 tasks' : '输入模块名，如 tasks'
         }
-        placeholder="选择或输入，如 tasks"
         disabled={busy}
         options={modules}
         value={target.module}
@@ -84,13 +100,15 @@ export function CaseFolders({
       <ChoiceInput
         folder
         key={target.module}
-        label="子功能"
-        help={
-          showHelp
-            ? '选择该模块下的子目录，或输入新名称，例如 edit-title。切换业务模块后需要重新选择。'
-            : undefined
+        label="子功能名"
+        help="选择模块下已有的子功能，或用小写字母、数字和连字符新建。切换业务模块后需重新选择子功能。"
+        placeholder={
+          !target.module
+            ? '请先选择或输入业务模块'
+            : features.length
+              ? '选择或输入子功能名，如 edit-title'
+              : '输入子功能名，如 edit-title'
         }
-        placeholder="选择或输入，如 edit-title"
         disabled={busy}
         options={features}
         value={target.feature}

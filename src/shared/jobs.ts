@@ -2,7 +2,13 @@ import { validRuleKey } from './rule-refs'
 import { validFolder, caseFile } from '@/shared/cases'
 import { ruleFolder, validRule } from '@/shared/rules'
 import type { Acceptance } from '@/types/execution'
-import { outcomes, reportId, validRetest } from '@/shared/reports'
+import {
+  archiveBatch,
+  hubBatchId,
+  outcomes,
+  reportId,
+  validRetest,
+} from '@/shared/reports'
 import type { Job, JobRow } from '@/types/jobs'
 
 export const jobsFolder = '.caserelay/tasks'
@@ -15,6 +21,41 @@ export const awaitingStop = (job: Job) =>
 export const jobPending = (job: Job) =>
   job.state === 'running' || job.state === 'paused' || awaitingStop(job)
 export const runnable = (job: Job) => job.rows.filter((row) => row.task)
+
+// 与批次报告一致，按本轮最早的执行记录取值，不计入排队时间。
+export function jobStartedAt(job: Job) {
+  let started: number | undefined
+  for (const { run } of job.rows) {
+    if (run && (started === undefined || run.started < started))
+      started = run.started
+  }
+  return started
+}
+
+// 单条删除和跨页清空共用同一组保护条件。复测既可能引用本地任务，也可能引用归档批次。
+export function removableJobs(jobs: readonly Job[]) {
+  const batches = new Set<string>()
+  const runs = new Set<string>()
+  for (const job of jobs) {
+    if (!jobPending(job)) continue
+    if (job.rerunOf) batches.add(job.rerunOf)
+    for (const { retest } of job.rows) {
+      if (!retest) continue
+      batches.add(retest.batch)
+      runs.add(retest.original)
+      runs.add(retest.previous)
+    }
+  }
+  return jobs.filter((job) => {
+    if (jobPending(job) || batches.has(job.id)) return false
+    if (runs.size && job.rows.some((row) => row.run && runs.has(row.run.id)))
+      return false
+    if (!batches.size) return true
+    const env = runnable(job)[0].task!.environment.name
+    return !batches.has(archiveBatch(env, hubBatchId(job.created, job.id)))
+  })
+}
+
 export function jobTask(job: Job, task: Acceptance): Acceptance {
   // 旧任务按用例目录保存快照，新任务显式列出每条用例的规则。
   if (task.rules) return task
@@ -31,10 +72,14 @@ export const jobPrompt = (job: Job) =>
   job.extraPrompt ??
   (job.kind === 'single' ? job.rows[0].task?.extraPrompt : undefined)
 
+export function canRerun(status: JobRow['status']) {
+  return status === 'unknown' || status === 'error'
+}
+
 export function rerunRow(source: Job, runId: string) {
   const row = source.rows.find((item) => item.run?.id === runId)
-  if (!row?.task || row.status !== 'unknown')
-    throw new Error('只能重新执行待核实的用例，请刷新任务。')
+  if (!row?.task || !canRerun(row.status))
+    throw new Error('只能重新执行待核实或执行异常的用例，请刷新任务。')
   return {
     path: row.path,
     title: row.title,

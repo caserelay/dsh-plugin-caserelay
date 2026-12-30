@@ -1,7 +1,5 @@
 import { CaseContext, useCases } from '@/client/hooks/useCases'
-import { TaskQueue } from '@/client/tasks/queue'
 import { TasksPage } from '@/client/pages/TasksPage'
-import { useMemo, useEffect } from 'react'
 import { ReportsPage } from '@/client/pages/ReportsPage'
 import { Navigate } from 'react-router'
 import { EnvironmentsPage } from '@/client/pages/EnvironmentsPage'
@@ -15,6 +13,7 @@ export function ProjectRoutes({
   project,
   cases,
   session,
+  queue,
   busy,
   scrollToTop,
   save,
@@ -23,11 +22,6 @@ export function ProjectRoutes({
   // 从报告查看、编辑用例时保留列表，避免丢失筛选、展开状态和当前截图。
   const reportPage =
     page === 'reports' || page === 'exceptions' ? page : origin?.page
-  const queue = useMemo(
-    () => (session ? new TaskQueue(session) : undefined),
-    [session, project.root],
-  )
-  useEffect(() => queue?.connect(), [queue])
   const catalog = useCases(cases, project)
   const casesActive =
     page === 'rules' ||

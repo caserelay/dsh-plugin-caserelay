@@ -84,7 +84,10 @@ export function ChoiceInput({
       {help ? (
         <FieldLabel htmlFor={id} heading={label} description={help} />
       ) : (
-        <label htmlFor={id}>{label}</label>
+        <label htmlFor={id}>
+          {label}
+          {folder && <i aria-hidden="true">*</i>}
+        </label>
       )}
       <Menu
         className={tags ? 'choice-picker choice-tags' : 'choice-picker'}

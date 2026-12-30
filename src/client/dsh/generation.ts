@@ -1,5 +1,5 @@
 import { draftToolName, draftPayload } from '@/shared/drafts'
-import { jiraPattern } from '@/shared/cases'
+import { jiraPattern, platformOptions } from '@/shared/cases'
 import { blankBody, formatSteps, parseSteps } from '@/shared/steps'
 import type { SessionMessage } from '@/types/execution'
 import type { CaseItem } from '@/types/cases'
@@ -44,7 +44,9 @@ export function generationPrompt(
   existing: CaseItem[],
   readIssue = false,
   folder = 'jira/' + issue.key,
+  platforms: string[] = ['pc'],
 ) {
+  if (!platforms.length) throw new Error('请至少选择一个适用平台。')
   const regression = folder.startsWith('regression/')
   if (!regression && !issue.key)
     throw new Error('需求验收需要 Jira 编号或完整的工单链接。')
@@ -82,9 +84,10 @@ export function generationPrompt(
 对照目标目录已有场景，覆盖正常、异常和边界。只返回有依据的新增或修改，跳过已覆盖且无变化的用例。每条用例独立，跨环境复用，每一步都有可观察的预期。不要编造未确定的规则或数据，疑问列入 questions。
 前置条件写明开始前需要的账号、权限、数据状态和安全准备方法。数据清理写明如何识别并移除本次新增数据、还原本次修改并核对结果。新 Space 可能共享站点存储，不能仅靠关闭空间清理，也不能要求清空已有用户数据。
 请调用 ${draftToolName} 一次提交全部草稿，runId 为 ${id}，cases 为用例列表，questions 为待确认事项。工具报错时修正后重试。聊天回复可自由表达，无需重复工具参数。
-新增 file 留空，修改 file 必须是已有文件名并给出完整新内容。platforms 仅 pc 或 mb 可多选，未指定沿用原值，新建默认 pc。字段使用单行纯文本，空列表写 []。
+新增 file 留空，修改 file 必须是已有文件名并给出完整新内容。字段使用单行纯文本，空列表写 []。
+仅覆盖需求数据中 platforms 指定的平台（pc 电脑端，mb 移动端），操作与预期须符合对应平台。两端通用的场景合并为一条，平台差异场景分开生成，标题注明平台。新增用例的 platforms 默认使用所选平台，分端时填写对应子集。仅修改适用平台在本次范围内的已有用例，保留其原适用平台。
 需求数据
-${JSON.stringify({ folder, ...(url && { jira: issue.key, url }), requirement, existing: cases })}`
+${JSON.stringify({ folder, platforms, ...(url && { jira: issue.key, url }), requirement, existing: cases })}`
   if (prompt.length > 60000)
     throw new Error(
       '生成请求超过 60,000 个字符（含已有用例），请精简正文或分批生成。',
@@ -108,7 +111,38 @@ function strings(value: unknown): string[] {
   return [...new Set(value.map((v) => line(v, true)))]
 }
 
-function parseDraft(row: Record<string, unknown>, existing: CaseItem[]): Draft {
+function draftPlatforms(
+  value: unknown,
+  original?: CaseItem,
+  selected?: string[],
+) {
+  const values =
+    value == null ? (original?.platforms ?? selected ?? ['pc']) : strings(value)
+  const platforms = platformOptions.filter((p) => values.includes(p))
+  if (platforms.length !== values.length || (!platforms.length && !original))
+    throw new Error('适用平台无效。')
+
+  // 旧用例没有声明平台时，两端均适用。
+  const effective = platforms.length ? platforms : platformOptions
+  if (selected && effective.some((p) => !selected.includes(p)))
+    throw new Error('草稿的适用平台超出本次所选范围。')
+  if (!original) return platforms
+  const previous = original.platforms.length
+    ? original.platforms
+    : platformOptions
+  if (
+    effective.length !== previous.length ||
+    effective.some((p) => !previous.includes(p))
+  )
+    throw new Error('修改草稿不能更改原用例的适用平台。')
+  return original.platforms.length ? original.platforms : undefined
+}
+
+function parseDraft(
+  row: Record<string, unknown>,
+  existing: CaseItem[],
+  selected?: string[],
+): Draft {
   const file = line(row.file)
   const original = existing.find((item) => item.path.split('/').pop() === file)
   if (file && !original) throw new Error('修改目标不在指定目录中。')
@@ -116,15 +150,7 @@ function parseDraft(row: Record<string, unknown>, existing: CaseItem[]): Draft {
   if (!outline) throw new Error('原用例包含复杂格式，请手动编辑。')
   const title = line(row.title, true)
   const summary = line(row.summary) || original?.summary || title
-  const platforms =
-    row.platforms == null
-      ? (original?.platforms ?? ['pc'])
-      : strings(row.platforms)
-  if (
-    platforms.some((v) => !['pc', 'mb'].includes(v)) ||
-    (!platforms.length && !original)
-  )
-    throw new Error('适用平台无效。')
+  const platforms = draftPlatforms(row.platforms, original, selected)
   if (!Array.isArray(row.steps) || !row.steps.length)
     throw new Error('缺少步骤。')
   outline.steps = row.steps.map((step) => ({
@@ -153,7 +179,7 @@ function parseDraft(row: Record<string, unknown>, existing: CaseItem[]): Draft {
       summary,
       category: line(row.category) || original?.category || '',
       tags: strings(row.tags ?? original?.tags ?? []),
-      platforms: platforms.length ? platforms : undefined,
+      platforms,
       body,
     },
   }
@@ -163,6 +189,7 @@ export function parseProposal(
   payload: unknown,
   id: string,
   existing: CaseItem[],
+  platforms?: string[],
 ): Proposal {
   const data = draftPayload(payload, id)
   const questions = strings(data.questions)
@@ -171,7 +198,7 @@ export function parseProposal(
   const files = new Set<string>()
   for (const [index, row] of data.cases.entries()) {
     try {
-      const draft = parseDraft(row, existing)
+      const draft = parseDraft(row, existing, platforms)
       const { original, fields } = draft
       if (original && files.has(original.path))
         throw new Error('重复修改同一用例。')

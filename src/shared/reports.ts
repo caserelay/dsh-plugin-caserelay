@@ -47,6 +47,7 @@ export const outcomes = {
   passed: '通过',
   flaky: '重试通过',
   failed: '失败',
+  error: '执行异常',
   blocked: '阻塞',
   cancelled: '已中断',
   unknown: '待核实',
@@ -66,6 +67,7 @@ export function summarizeOutcomes(
     passed: 0,
     flaky: 0,
     failed: 0,
+    error: 0,
     blocked: 0,
     unknown: 0,
     cancelled: 0,
@@ -83,7 +85,7 @@ export function summarizeOutcomes(
     summary.push('未执行 ' + (rows.length - completed))
   const tone = counts.failed
     ? 'danger'
-    : counts.blocked || counts.unknown
+    : counts.error || counts.blocked || counts.unknown
       ? 'warning'
       : stopped || counts.cancelled
         ? 'neutral'

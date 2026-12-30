@@ -23,7 +23,7 @@ export interface JobRow {
 
 export interface Job {
   sharedPlan?: BatchPlan
-  // 仅单条重新执行使用，指向本轮待核实记录所在的任务。
+  // 仅单条重新执行使用，指向本次重跑所依据的上一轮任务。
   rerunOf?: string
   reuseRules?: boolean
   rules?: Record<string, BusinessRule>

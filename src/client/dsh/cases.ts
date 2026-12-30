@@ -203,5 +203,11 @@ export function caseStore(
     if (active() !== id) throw new Error('工作区已切换。')
     await runProjectCommand(ctx, id, 'save-rule ' + JSON.stringify(input))
   }
-  return { load, save, saveRule }
+  async function remove(target: CaseItem | CaseItem[]) {
+    if (active() !== id) throw new Error('工作区已切换。')
+    const items = Array.isArray(target) ? target : [target]
+    const refs = items.map(({ path, source }) => ({ path, source }))
+    await runProjectCommand(ctx, id, 'delete-case ' + JSON.stringify(refs))
+  }
+  return { load, save, saveRule, remove }
 }

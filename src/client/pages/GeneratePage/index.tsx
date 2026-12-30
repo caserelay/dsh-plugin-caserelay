@@ -11,6 +11,7 @@ import {
 import { useId, useState } from 'react'
 import { CaseFolders } from '@/client/components/CaseDestination'
 import { FieldHelp, FieldLabel } from '@/client/components/FieldHelp'
+import { PlatformPicker } from '@/client/components/PlatformPicker'
 import { stageLabels } from '@/client/utils/caseFilters'
 import { initialTarget } from '@/client/utils/caseTarget'
 import { DraftReview } from '@/client/pages/GeneratePage/DraftReview'
@@ -29,6 +30,7 @@ export function GeneratePage({
   plan,
   back,
 }: GeneratePageProps) {
+  const [platforms, setPlatforms] = useState<string[]>(['pc'])
   const [target, setTarget] = useState(() => initialTarget())
   const regression = target.stage === 'regression'
   const [jiraInput, setJira] = useState<string>()
@@ -56,7 +58,9 @@ export function GeneratePage({
   const hasMaterial = hasText || attachments.length > 0
   const issue = hasJira ? ticket(jira) : undefined
   const canGenerate =
-    (hasJira ? !!issue : regression) && (hasMaterial || !!issue?.url)
+    platforms.length > 0 &&
+    (hasJira ? !!issue : regression) &&
+    (hasMaterial || !!issue?.url)
 
   function generationHint() {
     if (suggested) return '已从附件识别 Jira 编号，请核对归档位置。'
@@ -122,9 +126,21 @@ export function GeneratePage({
                 { text, files: attachments.map(({ file }) => file) },
                 readIssue,
                 target,
+                platforms,
               )
           }}
         >
+          <div className="generation-row">
+            <FieldLabel
+              heading="适用平台"
+              description="选择要覆盖的平台，至少选一项。两端都选时，通用场景共用一条用例，操作不同的场景分端生成。"
+            />
+            <PlatformPicker
+              value={platforms}
+              onChange={setPlatforms}
+              disabled={busy}
+            />
+          </div>
           <div className="generation-row">
             <FieldLabel
               heading="测试阶段"
@@ -149,7 +165,6 @@ export function GeneratePage({
                 change={setTarget}
                 folders={folders}
                 busy={busy}
-                showHelp
               />
             )}
             <div className="generation-row">

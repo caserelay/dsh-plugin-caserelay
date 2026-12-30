@@ -2,7 +2,7 @@ import { RulePicker } from '@/client/components/RulePicker'
 import {
   Button,
   Input,
-  Checkbox,
+  IconChecklistOutlineRegular,
   IconCodeOutlineRegular,
   IconListPenOutlineRegular,
   IconSaveOutlineRegular,
@@ -10,6 +10,7 @@ import {
 import { useState } from 'react'
 import { CaseDestination } from '@/client/components/CaseDestination'
 import { ChoiceInput } from '@/client/components/ChoiceInput'
+import { PlatformPicker } from '@/client/components/PlatformPicker'
 import { appendTags } from '@/client/utils/caseTags'
 import { initialTarget, targetFolder } from '@/client/utils/caseTarget'
 import { platformOptions } from '@/shared/cases'
@@ -120,24 +121,6 @@ export function CaseEditorPage({
         ? '保存并迁移'
         : '保存用例'
   const parsed = raw ? parseSteps(body) : outline
-  const platformPicker = (
-    <div className="editor-platforms" role="group" aria-label="适用平台">
-      <span>适用平台</span>
-      {platformOptions.map((p) => (
-        <Checkbox
-          key={p}
-          label={p === 'pc' ? '电脑端' : '移动端'}
-          checked={platforms.includes(p)}
-          onChange={(v) =>
-            setPlatforms((old) =>
-              v ? [...old, p] : old.filter((x) => x !== p),
-            )
-          }
-        />
-      ))}
-      {!platforms.length && <span role="alert">请至少选择一个适用平台。</span>}
-    </div>
-  )
 
   return (
     <form
@@ -183,20 +166,43 @@ export function CaseEditorPage({
         </div>
         {error && <div role="alert">{error}</div>}
       </header>
-      <section className="editor-basics" aria-label="基本信息">
-        {draft ? (
-          platformPicker
-        ) : (
-          <>
-            <CaseDestination
-              target={target}
-              folders={folders}
-              change={setTarget}
-              locked={copy}
-              busy={busy}
-            >
-              {platformPicker}
-            </CaseDestination>
+      <section className="editor-section editor-basics" aria-label="基本信息">
+        <h2>
+          <IconListPenOutlineRegular size={19} />
+          基本信息
+        </h2>
+        <div className="editor-platforms">
+          <span>
+            适用平台<i aria-hidden="true">*</i>
+          </span>
+          <PlatformPicker
+            value={platforms}
+            onChange={setPlatforms}
+            disabled={busy}
+          />
+        </div>
+        {!draft && (
+          <CaseDestination
+            target={target}
+            folders={folders}
+            change={setTarget}
+            locked={copy}
+            busy={busy}
+          >
+            <label>
+              <span>
+                JIRA{regression && !fixedIssue && <small>选填</small>}
+                {!regression && !fixedIssue && <i aria-hidden="true">*</i>}
+              </span>
+              <Input
+                className="editor-input"
+                required={!regression}
+                disabled={!!fixedIssue}
+                placeholder="请输入 Jira 编号，例如 DEMO-1234"
+                value={jira}
+                onChange={(e) => setJira(e.target.value.trim().toUpperCase())}
+              />
+            </label>
             {copy && (
               <p>保存后创建关联的稳定回归用例，原需求验收用例保持不变。</p>
             )}
@@ -205,108 +211,97 @@ export function CaseEditorPage({
                 保存后会移动原用例并更新用例关联。目标目录有重号时会分配新编号。历史报告保留原编号，引用原编号的自动化脚本需同步调整。
               </p>
             )}
+          </CaseDestination>
+        )}
+        <label>
+          <span>
+            标题<i aria-hidden="true">*</i>
+          </span>
+          <Input
+            className="editor-input"
+            required
+            placeholder="例如，修改待办标题后刷新页面"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
+        <label>
+          <span>摘要</span>
+          <textarea
+            rows={2}
+            placeholder="简述要验证的行为和预期结果"
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+          />
+        </label>
+        <ChoiceInput
+          label="分类"
+          placeholder="选择已有分类或输入新分类"
+          options={options.categoryOptions}
+          value={category}
+          onChange={setCategory}
+          disabled={busy}
+        />
+        <ChoiceInput
+          label="标签"
+          placeholder="选择或输入标签，按回车或逗号添加"
+          options={options.tagOptions}
+          value={tagInput}
+          onChange={setTagInput}
+          tags={{ values: tags, onChange: setTags }}
+          disabled={busy}
+        />
+        <RulePicker label="默认规则" value={rules} onChange={setRules} />
+      </section>
+      <section className="editor-section editor-content" aria-label="用例内容">
+        <header className="editor-body-title">
+          <h2>
+            <IconChecklistOutlineRegular size={19} />
+            用例内容
+          </h2>
+          {!draft && (
+            <Button
+              variant="outline"
+              size="sm"
+              icon={
+                raw ? <IconListPenOutlineRegular /> : <IconCodeOutlineRegular />
+              }
+              disabled={!parsed}
+              onClick={() => {
+                setOutline(parsed)
+                setRaw(!raw)
+              }}
+            >
+              {raw ? '切换到表单' : '编辑 Markdown'}
+            </Button>
+          )}
+        </header>
+        {!raw && outline ? (
+          <StepEditor
+            outline={outline}
+            update={(next) => {
+              setOutline(next)
+              setBody(formatSteps(next))
+            }}
+          />
+        ) : (
+          <>
+            {!parsed && (
+              <p className="editor-hint">
+                已保留原文。操作步骤与预期结果分别使用从 1
+                开始、逐行对应的编号列表后，可切换到表单。
+              </p>
+            )}
+            <textarea
+              aria-label="用例正文"
+              className="editor-source"
+              rows={18}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
           </>
         )}
-        <div className="editor-fields">
-          {!draft && (
-            <label>
-              <span>
-                JIRA{regression && !fixedIssue && '（选填）'}
-                {!regression && !fixedIssue && <i aria-hidden="true">*</i>}
-              </span>
-              <Input
-                required={!regression}
-                disabled={!!fixedIssue}
-                placeholder="请输入 Jira 编号，例如 DEMO-1234"
-                value={jira}
-                onChange={(e) => setJira(e.target.value.trim().toUpperCase())}
-              />
-            </label>
-          )}
-          <label>
-            <span>
-              标题<i aria-hidden="true">*</i>
-            </span>
-            <Input
-              required
-              placeholder="例如，修改待办标题后刷新页面"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label>
-            摘要
-            <textarea
-              rows={1}
-              placeholder="简述要验证的行为和预期结果"
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-            />
-          </label>
-          <ChoiceInput
-            label="分类"
-            placeholder="选择已有分类或输入新分类"
-            options={options.categoryOptions}
-            value={category}
-            onChange={setCategory}
-            disabled={busy}
-          />
-          <ChoiceInput
-            label="标签"
-            placeholder="选择或输入标签，按回车或逗号添加"
-            options={options.tagOptions}
-            value={tagInput}
-            onChange={setTagInput}
-            tags={{ values: tags, onChange: setTags }}
-            disabled={busy}
-          />
-          <RulePicker label="默认规则" value={rules} onChange={setRules} />
-        </div>
       </section>
-      <header className="editor-body-title">
-        <h2>用例内容</h2>
-        {!draft && (
-          <Button
-            variant="outline"
-            size="sm"
-            icon={
-              raw ? <IconListPenOutlineRegular /> : <IconCodeOutlineRegular />
-            }
-            disabled={!parsed}
-            onClick={() => {
-              setOutline(parsed)
-              setRaw(!raw)
-            }}
-          >
-            {raw ? '切换到表单' : '编辑 Markdown'}
-          </Button>
-        )}
-      </header>
-      {!raw && outline ? (
-        <StepEditor
-          outline={outline}
-          update={(next) => {
-            setOutline(next)
-            setBody(formatSteps(next))
-          }}
-        />
-      ) : (
-        <>
-          {!parsed && (
-            <p className="editor-hint">
-              已保留原文。操作步骤与预期结果分别使用从 1
-              开始、逐行对应的编号列表后，可切换到表单。
-            </p>
-          )}
-          <textarea
-            aria-label="用例正文"
-            className="editor-source"
-            rows={18}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-          />
-        </>
-      )}
     </form>
   )
 }

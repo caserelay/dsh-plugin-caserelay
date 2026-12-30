@@ -111,7 +111,7 @@ export function useProbe(
       if (sessionStorage.getItem(key) === token) sessionStorage.removeItem(key)
       setRun(undefined)
       setResult({
-        status: 'failed',
+        status: 'error',
         text: error instanceof Error ? error.message : '发送失败。',
       })
     }

@@ -84,7 +84,24 @@ test('probe tracks its own turn and accepts the tool result before chat ends', (
   )
   assert.equal(readRun([prompt, end(), pass], id)?.status, 'unknown')
   assert.equal(readRun([prompt, end('aborted')], id)?.status, 'cancelled')
-  assert.equal(readRun([prompt, end('error')], id)?.status, 'failed')
+  assert.equal(readRun([prompt, end('error')], id)?.status, 'error')
+})
+
+test('模型请求重试不结束任务，回合异常不覆盖已提交的用例回执', () => {
+  const retry = entry('llm/retry', {})
+  const error = entry('turn/end', {
+    reason: {
+      kind: 'error',
+      error: { code: 'TIMEOUT', message: 'stream idle timeout' },
+    },
+  })
+  assert.equal(readRun([prompt, retry], id)?.status, 'running')
+  assert.equal(readRun([prompt, retry, error], id)?.status, 'error')
+  assert.equal(readRun([prompt, retry, pass, error], id)?.status, 'passed')
+  const fail = receipt([
+    { status: 'FAIL', actual: 'DeepSeek Messages transport failed' },
+  ])
+  assert.equal(readRun([prompt, fail, error], id, 1)?.status, 'failed')
 })
 test('chat cannot spoof a result and failed or invalid tool calls never pass', () => {
   const fake = reply('CaseRelay ' + id + ' PASS\n' + probeValue)

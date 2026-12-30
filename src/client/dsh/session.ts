@@ -1,5 +1,6 @@
 import type { FileUploadValue } from '@deepseek-ai/dsh-client-file-upload/client'
 import { caseStore } from '@/client/dsh/cases'
+import { TaskActivity } from '@/client/tasks/activity'
 import { planBatch } from '@/client/utils/batch'
 import { requestProject, runProjectCommand } from '@/client/dsh/project'
 import { dependencyStore } from '@/client/dsh/dependencies'
@@ -83,7 +84,7 @@ export function createSessionStore(ctx: ClientContext) {
         }),
       )
     }
-    const reports = reportStore(ctx, sessionId)
+    const reports = reportStore(ctx, sessionId, isCurrent)
     return {
       verifyTarget,
       dependencies: dependencyStore(async () => {
@@ -104,7 +105,7 @@ export function createSessionStore(ctx: ClientContext) {
       },
       sessionId,
       reports,
-      jobs: jobStore(ctx, sessionId),
+      jobs: jobStore(ctx, sessionId, isCurrent),
       async cancelRun(run) {
         if (run.sessionId !== sessionId || !isCurrent()) return 'unconfirmed'
         const ownsTurn = () =>
@@ -228,5 +229,13 @@ export function createSessionStore(ctx: ClientContext) {
       },
     }
   }
-  return { active, subscribe, check }
+  return {
+    active,
+    subscribe,
+    check,
+    activity: new TaskActivity(),
+    events: (id: string) => ctx.sessions.binding(id)?.eventSource,
+  }
 }
+
+export type SessionStore = ReturnType<typeof createSessionStore>

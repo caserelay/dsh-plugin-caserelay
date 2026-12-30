@@ -1,9 +1,28 @@
 import { archiveBatch, hubBatchId, reportId } from './reports'
 import { jobPending } from './jobs'
 import type { Summary } from './markdown-report'
-import type { Job } from '@/types/jobs'
+import type { Job, JobRow } from '@/types/jobs'
 import type { Report } from '@/types/reports'
 import type { CaseHistory, RetestIndex } from './retests'
+
+// 原任务文件已删除时，保留复测自己的本地编号，改用归档批次定位首轮报告。
+export function restoreArchivedBatch(row: JobRow, report: Report) {
+  const link = row.retest
+  if (
+    link &&
+    reportId.test(link.batch) &&
+    report.originalBatchId?.endsWith('_' + link.batch.slice(0, 8)) &&
+    report.id === row.run?.id &&
+    report.started === row.run.started &&
+    report.path === row.path &&
+    report.platform === row.task?.platform &&
+    report.environment === row.task.environment.name
+  )
+    row.retest = {
+      ...link,
+      batch: archiveBatch(report.environment, report.originalBatchId),
+    }
+}
 
 // 共同的键来自 Markdown。仅在当前机器存在执行任务时，恢复其本地队列 ID。
 export function linkArchive(
@@ -39,6 +58,8 @@ export function linkArchive(
     const row = job?.rows.find(
       (item) => item.run?.id === r.id && item.path === r.path,
     )
+    if (row?.retest && !byJob.has(row.retest.batch))
+      restoreArchivedBatch(row, r)
     if (
       job &&
       row &&
@@ -52,6 +73,8 @@ export function linkArchive(
     ) {
       r.batch = job.id
       r.retest = row.retest
+      // 已完成的旧任务按匹配的原报告显示，保留原批次和复测的独立统计。
+      if (row.status === 'failed' && r.status === 'error') row.status = r.status
     }
     if (!r.originalBatchId) roots.set(key(r, r.batchId), r)
   }

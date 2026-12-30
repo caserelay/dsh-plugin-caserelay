@@ -9,6 +9,41 @@
 @use "./prompt";
 @use "./detail";
 @use "./reports";
+
+.caserelay-panel .delete-entry:is(:hover, :focus-visible),
+.caserelay-delete-content [role="alert"] {
+  color: var(--dsw-alias-state-error-primary, #c64343);
+}
+.caserelay-delete-content {
+  display: grid;
+  gap: 8px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  small {
+    color: var(--dsw-alias-label-secondary);
+  }
+  .delete-case-list {
+    margin: 0;
+    padding-inline-start: 24px;
+    max-height: min(30vh, 240px);
+    overflow-y: auto;
+    font-size: 14px;
+    li + li {
+      margin-top: 8px;
+    }
+    small {
+      display: block;
+    }
+  }
+  p {
+    margin: 4px 0 0;
+  }
+}
+button.caserelay-confirm-delete {
+  background: var(--dsw-alias-state-error-primary, #c64343);
+  color: white;
+}
+
 .caserelay-panel {
   container-type: inline-size;
   flex: 1;
@@ -40,6 +75,52 @@
     margin-bottom: 24px;
     padding-bottom: 16px;
     border-bottom: 1px solid var(--dsw-alias-border-l4);
+  }
+  .execution-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    line-height: 1.4;
+    .execution-scope {
+      flex: none;
+      white-space: nowrap;
+      padding: 1px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 20px;
+    }
+  }
+  .execution-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 6px;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    color: var(--dsw-alias-label-secondary);
+    :is(span, time) {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    svg {
+      flex: none;
+    }
+    code {
+      font:
+        12px/1.5 ui-monospace,
+        monospace;
+      user-select: all;
+    }
+    @container (max-width: 680px) {
+      gap: 3px 10px;
+    }
   }
   .field-help {
     display: grid;
@@ -191,6 +272,18 @@
     align-items: center;
     gap: clamp(2px, 1.2cqw, 16px);
     flex-wrap: wrap;
+    .nav-label {
+      position: relative;
+    }
+    .task-indicator {
+      position: absolute;
+      top: 1px;
+      right: -7px;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--dsw-alias-state-error-primary, #ef4444);
+    }
     .nav-trigger {
       font-size: 14px;
       font-weight: 500;

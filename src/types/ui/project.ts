@@ -1,3 +1,5 @@
+import type { TaskQueue } from '@/client/tasks/queue'
+import type { TaskActivity } from '@/client/tasks/activity'
 import type { CaseStore } from '@/types/cases'
 import type { DirectorySlot } from '@/types/dsh/client'
 import type { CheckSession } from '@/types/execution'
@@ -13,9 +15,11 @@ export interface CaseRelayPanelProps extends DirectorySlot {
   request: (command: string) => Promise<Project>
   cases?: CaseStore
   check?: CheckSession
+  activity: TaskActivity
 }
 
 export interface ProjectNavigationProps {
+  queue?: TaskQueue
   busy: boolean
   switchProject: () => void
   refresh: () => void

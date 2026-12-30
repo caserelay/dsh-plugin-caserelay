@@ -89,7 +89,7 @@ export function StepEditor({ outline, update }: StepEditorProps) {
               </div>
               <textarea
                 id={fieldId}
-                rows={1}
+                rows={2}
                 placeholder={hints[heading]}
                 value={content.replace(/\r?\n\r?\n$/, '').replace(/^\r?\n/, '')}
                 onChange={(e) =>
@@ -130,13 +130,13 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                 role="group"
                 aria-label={'第 ' + (i + 1) + ' 步'}
               >
-                <span className="editor-step-number">{i + 1}</span>
+                <span className="editor-step-number">第 {i + 1} 步</span>
                 {(['action', 'expected'] as const).map((key, column) => (
                   <label key={key}>
                     {key === 'action' ? '操作' : '预期结果'}
                     <textarea
                       required
-                      rows={1}
+                      rows={2}
                       ref={(el) => {
                         inputs.current[i * 2 + column] = el
                       }}
@@ -215,9 +215,7 @@ export function StepEditor({ outline, update }: StepEditorProps) {
               >
                 添加步骤
               </Button>
-              <span>
-                按 Enter 切换到下一项，填完最后一项后按 Enter 新增一步
-              </span>
+              <span>按 Enter 切换到下一项，末项按 Enter 新增步骤</span>
             </footer>
           </section>
         )

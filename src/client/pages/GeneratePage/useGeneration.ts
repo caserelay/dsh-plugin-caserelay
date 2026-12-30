@@ -22,6 +22,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
     material: SessionMessage,
     readIssue: boolean,
     target: CaseTarget,
+    platforms: string[],
   ) {
     if (status) return
     setError('')
@@ -45,6 +46,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
         existing,
         readIssue,
         folder,
+        platforms,
       )
       if (needsJira(issue, material, readIssue)) {
         setStatus('正在检查浏览器依赖…')
@@ -59,7 +61,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
         text: prompt,
         files: material.files,
       })
-      setPending({ id, requestId, key: issue.key, folder, existing })
+      setPending({ id, requestId, key: issue.key, folder, existing, platforms })
       setStatus('已提交，等待 Agent 接收…')
     } catch (e) {
       setStatus('')
@@ -70,7 +72,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
   useEffect(() => {
     if (!pending) return
     const { events } = session
-    const { id, key, folder, existing } = pending
+    const { id, key, folder, existing, platforms } = pending
     return observeToolResults(events, (entries) => {
       const turn = readToolTurn(
         entries,
@@ -91,7 +93,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
         setProposal({
           key,
           folder,
-          ...parseProposal(turn.payload, id, existing),
+          ...parseProposal(turn.payload, id, existing, platforms),
         })
       } catch (e) {
         setError(e instanceof Error ? e.message : '无法读取草稿。')

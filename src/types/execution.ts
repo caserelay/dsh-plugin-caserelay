@@ -27,7 +27,14 @@ export interface ExecutionNotes {
 }
 
 export type ProbeResult = ExecutionNotes & {
-  status: 'running' | 'passed' | 'failed' | 'cancelled' | 'unknown' | 'blocked'
+  status:
+    | 'running'
+    | 'passed'
+    | 'failed'
+    | 'error'
+    | 'cancelled'
+    | 'unknown'
+    | 'blocked'
   text: string
 }
 

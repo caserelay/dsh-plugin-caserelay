@@ -1,10 +1,12 @@
 import { paths } from '@/client/router/routes'
 import { ProjectRoutes } from '@/client/router/ProjectRoutes'
+import { TaskQueue } from '@/client/tasks/queue'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { ProjectNavigation } from '@/client/layouts/ProjectNavigation'
 import {
   useState,
   useLayoutEffect,
+  useMemo,
   useEffect,
   useRef,
   useCallback,
@@ -21,6 +23,7 @@ export function CaseRelayPanel({
   available,
   request,
   check,
+  activity,
   cases,
 }: CaseRelayPanelProps) {
   const panel = useRef<HTMLDivElement>(null)
@@ -32,6 +35,15 @@ export function CaseRelayPanel({
   const switching = route === paths.projects
   const previous = useRef<string>(paths.cases)
   const [project, setProject] = useState<Project>()
+  const root = project?.site ? project.root : undefined
+  const queue = useMemo(
+    () => (check && root ? new TaskQueue(check) : undefined),
+    [check, root],
+  )
+  useEffect(() => queue?.connect(), [queue])
+  useEffect(() => {
+    if (queue && check) return activity.track(queue, check.sessionId)
+  }, [activity, queue, check])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [initializing, setInitializing] = useState(available)
@@ -86,6 +98,7 @@ export function CaseRelayPanel({
           </div>
           {project?.site && !switching ? (
             <ProjectNavigation
+              queue={queue}
               busy={busy}
               switchProject={() => {
                 previous.current =
@@ -142,6 +155,7 @@ export function CaseRelayPanel({
             project={project}
             cases={cases}
             session={check}
+            queue={queue}
             busy={busy}
             scrollToTop={scrollToTop}
             save={async (input) => {

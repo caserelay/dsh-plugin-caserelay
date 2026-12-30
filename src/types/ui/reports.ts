@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { Job } from '@/types/jobs'
 import type { TaskQueue } from '@/client/tasks/queue'
 import type { RetestIndex } from '@/shared/retests'
@@ -20,8 +21,14 @@ export interface ReportPageOptions {
 }
 
 export interface ReportBodyProps {
+  issueActions?: ReactNode
   report: Report
   session: CheckSession
+}
+
+export interface ReportSelection {
+  selected: ReadonlySet<Report>
+  toggle: (reports: Report[], checked: boolean) => void
 }
 
 export interface ReportGroupProps extends Omit<
@@ -31,6 +38,7 @@ export interface ReportGroupProps extends Omit<
   index: RetestIndex
   rows: Report[]
   visible: Report[]
+  selection: ReportSelection
   targetId?: string
   expand?: boolean
   jump: (id: string) => void

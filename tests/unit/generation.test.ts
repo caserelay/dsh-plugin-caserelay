@@ -214,6 +214,57 @@ test('附件支持 Markdown 和 TXT，拒绝空文件、二进制、非 UTF-8 �
   )
 })
 
+test('验收和回归草稿继承选中的平台，保存后平台不变', () => {
+  const issue = ticket('DEMO-123')!
+  for (const folder of ['jira/DEMO-123', 'regression/tasks/edit']) {
+    for (const platforms of [['pc'], ['mb'], ['pc', 'mb']]) {
+      const prompt = generationPrompt(
+        id,
+        issue,
+        '编辑待办',
+        [],
+        false,
+        folder,
+        platforms,
+      )
+      const data = JSON.parse(prompt.split('\n需求数据\n')[1])
+      assert.deepEqual(data.platforms, platforms)
+      const { drafts } = parseProposal(reply([row]), id, [], platforms)
+      const path = folder + '/CASE-0002.md'
+      const saved = serializeCase(path, null, drafts[0].fields)
+      assert.deepEqual(readCase(path, saved).platforms, platforms)
+    }
+  }
+  assert.throws(
+    () =>
+      generationPrompt(id, issue, '编辑待办', [], false, 'jira/DEMO-123', []),
+    /至少选择一个适用平台/,
+  )
+})
+
+test('双端可分开生成，越界或改写原用例平台的草稿列入待确认', () => {
+  const desktop = { ...row, title: '电脑端取消编辑', platforms: ['pc'] }
+  const mobile = { ...row, title: '移动端取消编辑', platforms: ['mb'] }
+  const update = { ...desktop, file: 'CASE-0001.md', title: original.title }
+  const both = parseProposal(
+    reply([desktop, mobile, update]),
+    id,
+    [original],
+    ['pc', 'mb'],
+  )
+  assert.deepEqual(
+    both.drafts.map((d) => d.fields.platforms),
+    [['pc'], ['mb']],
+  )
+  assert.match(both.questions.at(-1)!, /不能更改原用例/)
+  const onlyMobile = parseProposal(reply([desktop, mobile]), id, [], ['mb'])
+  assert.deepEqual(
+    onlyMobile.drafts.map((d) => d.fields.title),
+    [mobile.title],
+  )
+  assert.match(onlyMobile.questions.at(-1)!, /超出本次所选范围/)
+})
+
 test('editable proposals preserve original identity, custom sections and metadata', () => {
   const result = parseProposal(
     reply([row, { ...row, title: original.title, file: 'CASE-0001.md' }]),

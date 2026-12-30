@@ -1,8 +1,11 @@
 import { checkDependencies } from '@/host/dependencies'
 import { saveJob } from '@/host/jobs'
+import { deleteJob } from '@/host/delete-job'
 import { saveReport } from '@/host/reports'
 import { prepareDemo } from '@/host/demo'
-import { saveCase } from '@/host/cases'
+import { deleteReport } from '@/host/delete-report'
+import { withProjectWrite } from '@/host/edits'
+import { deleteCase, saveCase } from '@/host/cases'
 import { saveRule } from '@/host/rules'
 import {
   lstat,
@@ -121,8 +124,25 @@ export async function projectCommand({
     }
     if (input.startsWith('save-job ')) {
       if (!present) throw new Error('请先打开项目。')
-      await saveJob(root, JSON.parse(input.slice('save-job '.length)))
+      await withProjectWrite(root, () =>
+        saveJob(root, JSON.parse(input.slice('save-job '.length))),
+      )
       return { kind: 'success', text: '已更新执行任务。' }
+    }
+    if (input.startsWith('delete-job ')) {
+      if (!present) throw new Error('请先打开项目。')
+      await deleteJob(root, JSON.parse(input.slice('delete-job '.length)))
+      return { kind: 'success', text: '已删除任务文件。' }
+    }
+    if (input.startsWith('delete-case ')) {
+      if (!present) throw new Error('请先打开项目。')
+      await deleteCase(root, JSON.parse(input.slice('delete-case '.length)))
+      return { kind: 'success', text: '已删除用例。' }
+    }
+    if (input.startsWith('delete-report ')) {
+      if (!present) throw new Error('请先打开项目。')
+      await deleteReport(root, JSON.parse(input.slice('delete-report '.length)))
+      return { kind: 'success', text: '已删除报告。' }
     }
     if (input.startsWith('save-report ')) {
       if (!present) throw new Error('请先打开项目。')

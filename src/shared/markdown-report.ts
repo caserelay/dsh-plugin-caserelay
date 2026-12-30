@@ -14,6 +14,7 @@ import type { RuleMap } from '@/types/cases'
 export const states = {
   passed: 'PASS',
   failed: 'FAIL',
+  error: 'ERROR',
   blocked: 'BLOCKED',
   unknown: 'UNKNOWN',
   cancelled: 'CANCELLED',
@@ -33,7 +34,7 @@ export function markdown(fields: Record<string, unknown>, body = '') {
   )
 }
 
-function validCaseKey(key: unknown): key is string {
+export function validCaseKey(key: unknown): key is string {
   if (typeof key !== 'string') return false
   const parts = key.split('/')
   return caseFile.test(parts.pop() + '.md') && validFolder(parts.join('/'))
@@ -158,7 +159,7 @@ export function readMarkdownReport(
         !['PASS', 'FAIL', 'BLOCKED'].includes(step.status) &&
         !(
           step.status === 'UNKNOWN' &&
-          ['unknown', 'cancelled', 'failed'].includes(status)
+          ['unknown', 'cancelled', 'failed', 'error'].includes(status)
         )
       )
         throw new Error('步骤状态无效。')
@@ -192,7 +193,9 @@ export function readMarkdownReport(
     (steps.length &&
       status !== 'unknown' &&
       status !== 'cancelled' &&
+      status !== 'error' &&
       status !== expectedStatus) ||
+    (status === 'error' && (text || cleanupIssue)) ||
     (preconditionBlocked && (status !== 'blocked' || steps.length !== 1))
   )
     throw new Error('报告与步骤状态不一致。')
@@ -210,7 +213,16 @@ export function readMarkdownReport(
     platform,
     started,
     path: key + '.md',
-    status,
+    // 旧插件将模型传输中断写成 FAIL。只识别无步骤回执的明确错误。
+    status:
+      status === 'failed' &&
+      f.reportId &&
+      tool === 'Ego Lite' &&
+      !text &&
+      !cleanupIssue &&
+      f.failureReason === 'DeepSeek Messages transport failed'
+        ? 'error'
+        : status,
     // 插件的多条任务需要批次清单才能确定完整验收范围。
     needsPlan: f.reportId !== undefined && f.singleCase !== true,
     total: 1,

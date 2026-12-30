@@ -197,7 +197,7 @@ export function serializeCase(
 
 export function redirectReference(
   source: string,
-  oldKey: string,
+  oldKeys: ReadonlySet<string>,
   newKey: string,
   field: 'relatedCases' | 'rules' = 'relatedCases',
 ) {
@@ -207,10 +207,12 @@ export function redirectReference(
   const keys = doc.toJS({ maxAliasCount: 20 })[field]
   if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string'))
     throw new Error(field + ' 格式有误。')
-  if (!keys.includes(oldKey)) return source
-  doc.set(field, [
-    ...new Set(keys.map((key) => (key === oldKey ? newKey : key))),
-  ])
+  if (!keys.some((key) => oldKeys.has(key))) return source
+  const next = newKey
+    ? [...new Set(keys.map((key) => (oldKeys.has(key) ? newKey : key)))]
+    : keys.filter((key) => !oldKeys.has(key))
+  if (next.length) doc.set(field, next)
+  else doc.delete(field)
   const header = '---\n' + doc.toString({ lineWidth: 0 }) + '---\n'
   return (
     (source.startsWith('\uFEFF') ? '\uFEFF' : '') +

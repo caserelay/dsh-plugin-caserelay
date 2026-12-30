@@ -1,5 +1,6 @@
 import { createMainPanel } from '@/client/layouts/MainPanel'
-import { SidebarIcon } from '@/client/layouts/SidebarIcon'
+import { createSidebarIcon } from '@/client/layouts/SidebarIcon'
+import { createSessionStore } from '@/client/dsh/session'
 import type { ClientContext } from '@/types/dsh/client'
 
 export const inject = [
@@ -15,10 +16,11 @@ export const inject = [
   'layout',
 ]
 export function apply(ctx: ClientContext) {
+  const sessions = createSessionStore(ctx)
   ctx.slots.inject('main', () =>
     ctx.slots.register(
       { name: 'main', key: 'caserelay' },
-      createMainPanel(ctx),
+      createMainPanel(ctx, sessions),
     ),
   )
   ctx.slots.inject('sidebar.panellist', () =>
@@ -29,7 +31,7 @@ export function apply(ctx: ClientContext) {
         order: 10,
         label: () => 'CaseRelay',
       },
-      SidebarIcon,
+      createSidebarIcon(sessions),
     ),
   )
 }

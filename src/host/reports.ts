@@ -193,26 +193,6 @@ async function summary(
       old.platform !== r.platform)
   )
     throw new Error('批次编号冲突。')
-  const counts = {
-    PASS: 0,
-    FAIL: 0,
-    BLOCKED: 0,
-    UNKNOWN: 0,
-    CANCELLED: 0,
-    FLAKY: 0,
-  }
-  let completed = 0
-  // 以归档明细为准，重试写入不会重复计数。
-  for (const key of caseKeys) {
-    const detail = await readPublished(
-      root,
-      r.environment + '/' + key + '_' + batchId + '.md',
-    )
-    if (!detail || !('id' in detail)) continue
-    counts[states[detail.status]]++
-    completed++
-  }
-  const total = caseKeys.length
   const fields = {
     title: job.title,
     batchId,
@@ -221,12 +201,41 @@ async function summary(
     environment: r.environment,
     platform: r.platform,
     executedAt: new Date(job.created).toISOString(),
-    total,
-    completed,
-    ...counts,
-    remaining: total - completed,
-    skipped: job.rows.length - total,
+    total: caseKeys.length,
+    ...(await reportCounts(root, r.environment, batchId, caseKeys)),
+    skipped: job.rows.length - caseKeys.length,
     caseKeys,
   }
   await writePublished(root, path, markdown(fields))
+}
+
+export async function reportCounts(
+  root: string,
+  environment: string,
+  batchId: string,
+  caseKeys: string[],
+  exclude?: ReadonlySet<string>,
+) {
+  const counts = {
+    PASS: 0,
+    FAIL: 0,
+    ERROR: 0,
+    BLOCKED: 0,
+    UNKNOWN: 0,
+    CANCELLED: 0,
+    FLAKY: 0,
+  }
+  let completed = 0
+  // 以归档明细为准，重试写入不会重复计数。
+  for (const key of caseKeys) {
+    if (exclude?.has(key)) continue
+    const detail = await readPublished(
+      root,
+      environment + '/' + key + '_' + batchId + '.md',
+    )
+    if (!detail || !('id' in detail)) continue
+    counts[states[detail.status]]++
+    completed++
+  }
+  return { completed, ...counts, remaining: caseKeys.length - completed }
 }

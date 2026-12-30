@@ -169,6 +169,19 @@ export function CaseRoutes({
           message={message}
           resetVersion={resetVersion}
           edit={edit}
+          remove={async (target) => {
+            await store.remove(target)
+            const removed = Array.isArray(target) ? target : [target]
+            const removedPaths = new Set(removed.map((item) => item.path))
+            setDrafts((old) =>
+              old.filter((d) => !removedPaths.has(d.item.path)),
+            )
+            saved(
+              removed.length === 1
+                ? '已删除用例「' + removed[0].title + '」。'
+                : `已删除 ${removed.length} 条用例。`,
+            )
+          }}
           scrollToTop={scrollToTop}
         />
       </div>

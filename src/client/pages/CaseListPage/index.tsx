@@ -7,6 +7,7 @@ import {
 } from '@/client/utils/caseFilters'
 import { platformOptions } from '@/shared/cases'
 import { Disclosure } from '@/client/components/Disclosure'
+import { DeleteButton } from '@/client/components/DeleteButton'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { paths, detailRoute } from '@/client/router/routes'
 import { createGroupLookup, toggleCases } from '@/client/utils/batch'
@@ -41,6 +42,7 @@ export function CaseListPage({
   loading,
   message,
   edit,
+  remove,
   scrollToTop,
   resetVersion,
 }: CaseListPageProps) {
@@ -150,6 +152,7 @@ export function CaseListPage({
         onCheck={(v) => setChecked((old) => toggleCases(old, [item], v))}
         onOpen={() => navigate(detailRoute(item.path))}
         onEdit={() => edit(item)}
+        onDelete={() => remove(item)}
         onCategory={(category) => {
           setCategories([category])
           changePage(1)
@@ -258,16 +261,6 @@ export function CaseListPage({
             disabled={!rows.length}
             onChange={(v) => setChecked((old) => toggleCases(old, rows, v))}
           />
-          {pages > 1 && (
-            <Button
-              size="sm"
-              onClick={() =>
-                setChecked((old) => toggleCases(old, matches, true))
-              }
-            >
-              全选筛选结果（{matches.length}）
-            </Button>
-          )}
           {!!chosen.length && (
             <>
               <Button size="sm" onClick={() => setChecked(new Set())}>
@@ -283,6 +276,17 @@ export function CaseListPage({
               >
                 批量执行（{chosen.length}）
               </Button>
+              <DeleteButton
+                kind="批量删除"
+                subject="用例"
+                items={chosen.map(({ title, path }) => ({
+                  key: path,
+                  title,
+                  detail: path,
+                }))}
+                offPage={chosen.length - onPage}
+                onConfirm={() => remove(chosen)}
+              />
             </>
           )}
           {!stage && renderGroupAction(query)}

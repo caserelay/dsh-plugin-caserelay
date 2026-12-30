@@ -2,13 +2,19 @@ import {
   lstat,
   mkdir,
   readFile,
+  readdir,
   writeFile,
   rename,
   unlink,
 } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { reportFolder } from '@/shared/reports'
+import {
+  legacyReportFolder,
+  parseReport,
+  reportFolder,
+  reportId,
+} from '@/shared/reports'
 import { readMarkdownReport } from '@/shared/markdown-report'
 
 async function info(file: string) {
@@ -18,15 +24,7 @@ async function info(file: string) {
 }
 
 // 路径来自校验过的环境名、用例目录和运行编号，逐层拒绝符号链接。
-export async function projectFile(
-  root: string,
-  relative: string,
-  create = false,
-) {
-  const parts = relative.split('/')
-  if (parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p)))
-    throw new Error('项目路径无效。')
-  const name = parts.pop()!
+async function directory(root: string, parts: string[], create: boolean) {
   let dir = root
   for (const part of parts) {
     dir = join(dir, part)
@@ -38,6 +36,30 @@ export async function projectFile(
     if (!stat && !create) return
     if (!stat?.isDirectory()) throw new Error('项目目录不能是符号链接。')
   }
+  return dir
+}
+
+function segments(relative: string) {
+  const parts = relative.split('/')
+  if (parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p)))
+    throw new Error('项目路径无效。')
+  return parts
+}
+
+export async function listProjectFiles(root: string, relative: string) {
+  const dir = await directory(root, segments(relative), false)
+  return dir ? readdir(dir, { withFileTypes: true }) : []
+}
+
+export async function projectFile(
+  root: string,
+  relative: string,
+  create = false,
+) {
+  const parts = segments(relative)
+  const name = parts.pop()!
+  const dir = await directory(root, parts, create)
+  if (!dir) return
   const file = join(dir, name)
   const stat = await info(file)
   if (stat && !stat.isFile()) throw new Error('报告或附件不能是符号链接。')
@@ -49,6 +71,27 @@ export async function readProjectText(root: string, relative: string) {
   if (!target?.stat) return
   if (target.stat.size > 4 * 1024 * 1024) throw new Error('文件过大。')
   return readFile(target.file, 'utf8')
+}
+
+export async function* legacyReports(root: string) {
+  for (const entry of await listProjectFiles(root, legacyReportFolder)) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const id = entry.name.slice(0, -5)
+    if (!reportId.test(id)) continue
+    const source = await readProjectText(
+      root,
+      legacyReportFolder + '/' + entry.name,
+    )
+    if (!source) continue
+    let report
+    try {
+      report = parseReport(JSON.parse(source.replace(/^\uFEFF/, '')))
+    } catch {
+      // 列表已单独提示损坏的旧报告，不影响其他用例的编号分配。
+      continue
+    }
+    if (report.id === id) yield report
+  }
 }
 
 export async function readPublished(root: string, path: string) {

@@ -5,12 +5,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as flush } from 'node:timers/promises'
 import { planJob, TaskQueue } from '@/client/tasks/queue'
+import { TaskActivity } from '@/client/tasks/activity'
+import type { EventEntry } from '@/types/dsh/events'
 import { acceptancePrompt } from '@/client/dsh/acceptance'
 import { createSessionStore } from '@/client/dsh/session'
 import { saveJob } from '@/host/jobs'
 import { resultTool } from '@/host/resultTool'
-import { awaitingStop, jobPending, parseJob } from '@/shared/jobs'
 import {
+  awaitingStop,
+  jobPending,
+  jobStartedAt,
+  parseJob,
+  removableJobs,
+} from '@/shared/jobs'
+import {
+  acceptanceOverview,
   acceptanceResult,
   canRetest,
   indexRetests,
@@ -18,6 +27,7 @@ import {
 } from '@/shared/retests'
 import { parseReport } from '@/shared/reports'
 import { paginateReports } from '@/client/utils/reportPagination'
+import { paginateTasks } from '@/client/utils/taskPagination'
 import type { Job } from '@/types/jobs'
 import type { CheckSession, Acceptance } from '@/types/execution'
 import type { ClientContext } from '@/types/dsh/client'
@@ -60,6 +70,12 @@ function fixture() {
       save: async (job: Job) => {
         assert.equal(job.revision, (jobs.get(job.id)?.revision || 0) + 1)
         jobs.set(job.id, structuredClone(parseJob(job)))
+      },
+      remove: async (target: Job | Job[]) => {
+        for (const job of Array.isArray(target) ? target : [target]) {
+          assert.equal(jobs.get(job.id)?.revision, job.revision)
+          jobs.delete(job.id)
+        }
       },
       receipt: async (id: string) => receipts.get(id),
     },
@@ -127,6 +143,64 @@ test('前置条件阻塞时只读取现场文件，即使没有截图也保留�
   assert.equal(jobs.get(id)!.rows[0].status, 'blocked')
   assert.equal(reports.get(run.id)?.preconditionBlocked, reason)
   assert.deepEqual(reports.get(run.id)?.available, [])
+})
+
+test('模型传输失败时优先读取回执，无回执才记执行异常并暂停后续用例', async (t) => {
+  const { session, jobs, receipts, sent, reports } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const id = await queue.start('通信异常', 'batch', [row(1), row(2), row(3)])
+  await flush()
+  async function disconnect(index: number, submitted: boolean) {
+    const run = jobs.get(id)!.rows[index].run!
+    if (submitted)
+      receipts.set(run.id, {
+        runId: run.id,
+        steps: [{ status: 'FAIL', actual: '列表未更新' }],
+      })
+    const error = {
+      code: 'TRANSPORT',
+      message: 'DeepSeek Messages transport failed',
+    }
+    session.events.getSnapshot = () => ({
+      entries: [
+        {
+          event: {
+            type: 'user/message',
+            data: { source: { kind: 'user', rpcId: run.requestId } },
+          },
+        },
+        {
+          event: {
+            type: 'turn/end',
+            data: { reason: { kind: 'error', error } },
+          },
+        },
+      ],
+    })
+    await queue.reload()
+    await flush()
+    return reports.get(run.id)!
+  }
+  const failed = await disconnect(0, true)
+  assert.equal(failed.status, 'failed')
+  const error = await disconnect(1, false)
+  assert.equal(error.status, 'error')
+  assert.match(error.text, /模型通信失败.*DeepSeek Messages transport failed/)
+  assert.match(jobs.get(id)!.note, /执行异常.*下一条用例/)
+  assert.equal(jobs.get(id)!.state, 'paused')
+  assert.deepEqual(sent, [row(1).path, row(2).path])
+  const index = indexRetests([...jobs.values()], queue.snapshot().reports)
+  assert.deepEqual(acceptanceResult(jobs.get(id)!, index), {
+    label: '未通过',
+    tone: 'danger',
+    summary: '通过 0 · 失败 1 · 执行异常 1 · 未执行 1',
+  })
+  assert.deepEqual(
+    retestPlan(index, [error.id]).rows.map((r) => r.path),
+    [row(2).path],
+  )
 })
 
 test('失败后清理未完成保留失败结论并暂停后续派发', async (t) => {
@@ -637,6 +711,7 @@ test('撤回 DSH 排队消息后直接结束，保留未执行状态，不生成
   assert.equal(stopped.state, 'stopped')
   assert.equal(jobPending(stopped), false)
   assert.ok(stopped.rows.every((item) => !item.status && !item.run))
+  assert.equal(jobStartedAt(stopped), undefined)
   assert.match(stopped.note, /撤回/)
   assert.deepEqual(sent, [row(1).path])
   assert.equal(reports.size, 0)
@@ -874,13 +949,44 @@ test('复测拒绝跨批次、已过期的选择，后续用例版本变化时�
   const queue = new TaskQueue(session)
   t.after(queue.connect())
   await flush()
-  await assert.rejects(queue.retest([]), /请选择失败或阻塞/)
+  await assert.rejects(queue.retest([]), /请选择失败、执行异常或阻塞/)
   await assert.rejects(queue.retest([a.id, other.id]), /同一原批次/)
   await assert.rejects(queue.retest([crypto.randomUUID()]), /已更新/)
   await assert.rejects(queue.retest([b.id, a.id]), /用例版本已变化/)
   assert.equal(jobs.size, 2)
   assert.deepEqual(sent, [])
   assert.deepEqual(queue.snapshot().scheduled, [])
+})
+
+test('报告卡片按原批次汇总最新结果，单条复测不缩小范围，跳过和未执行不计入通过数', () => {
+  const source = planJob('整组执行', 'batch', [row(1), row(2)])
+  const first = record(source, 0, 'passed')
+  const error = record(source, 1, 'error')
+  const reports = { [first.id]: first, [error.id]: error }
+  const before = indexRetests([source], reports)
+  const retry = planJob('复测', 'batch', retestPlan(before, [error.id]).rows)
+  const passed = record(retry, 0, 'passed')
+  const after = indexRetests([source, retry], {
+    ...reports,
+    [passed.id]: passed,
+  })
+  assert.equal(acceptanceOverview(source, before).passed, 1)
+  assert.deepEqual(acceptanceOverview(source, after), {
+    passed: 2,
+    total: 2,
+    result: { label: '通过', tone: 'success', summary: '通过 2' },
+  })
+  const partial = planJob('未完成', 'batch', [
+    row(1),
+    row(2),
+    { path: row(3).path, title: '跳过项', reason: '不适用' },
+  ])
+  const only = record(partial, 0, 'passed')
+  const index = indexRetests([partial], { [only.id]: only })
+  const overview = acceptanceOverview(partial, index)
+  assert.equal(overview.passed, 1)
+  assert.equal(overview.total, 3)
+  assert.equal(overview.result.summary, '通过 1 · 未执行 1 · 跳过 1')
 })
 
 test('重算只采纳同一计划、环境、平台、规则和版本，保留未执行和跳过项', () => {
@@ -1045,6 +1151,150 @@ test('待核实只重跑选中用例，保留原批次、报告和本轮执行�
   assert.deepEqual(sent, [item.path, row(3).path])
 })
 
+test('任务时间取本轮最早的执行时间，忽略排队和跳过的用例', () => {
+  const job = planJob('整组执行', 'batch', [
+    { path: row(1).path, title: '跳过项', reason: '不适用' },
+    row(2),
+    row(3),
+  ])
+  assert.equal(jobStartedAt(job), undefined)
+  const started = job.created + 60_000
+  record(job, 1, 'passed')
+  job.rows[1].run!.started = started
+  job.state = 'paused'
+  assert.equal(jobStartedAt(job), started)
+  record(job, 2, 'passed')
+  job.rows[2].run!.started = started + 1000
+  job.state = 'finished'
+  assert.equal(jobStartedAt(job), started)
+  job.rows.reverse()
+  assert.equal(jobStartedAt(job), started)
+})
+
+test('未结束任务置顶，历史按任务分页，返回按编号定位并处理末页删除', () => {
+  const active = planJob('排队', 'single', [row(1)])
+  const paused = planJob('暂停', 'single', [row(1)])
+  paused.state = 'paused'
+  const stopping = planJob('终止中', 'single', [row(1)])
+  record(stopping, 0, 'passed')
+  stopping.state = 'stopped'
+  stopping.rows[0].status = undefined
+  const history = Array.from({ length: 21 }, (_, i) => {
+    const job = planJob(String(i), 'batch', [row(1), row(2)])
+    job.state = 'stopped'
+    return job
+  })
+  const jobs = [history[0], active, paused, ...history.slice(1), stopping]
+  const second = paginateTasks(jobs, 2, 10)
+  assert.deepEqual(second.pending, [active, paused, stopping])
+  assert.deepEqual(removableJobs(jobs), history)
+  assert.deepEqual(second.rows, history.slice(10, 20))
+  assert.equal(second.total, 21)
+  assert.equal(second.pages, 3)
+  assert.equal(paginateTasks(jobs, 2, 10, active.id).page, 2)
+  assert.equal(paginateTasks(jobs, 1, 20, history[20].id).page, 2)
+  active.state = 'stopped'
+  assert.equal(paginateTasks(jobs, 2, 10, history[19].id).page, 3)
+  const remaining = jobs.filter((job) => job !== active && job !== history[20])
+  const last = paginateTasks(remaining, 3, 10, history[20].id)
+  assert.equal(last.page, 2)
+  assert.equal(last.last, 20)
+  assert.deepEqual(last.rows, history.slice(10, 20))
+})
+
+test('只删除选中的历史任务，拒绝过期版本及未结束的任务', async (t) => {
+  const { session, jobs } = fixture()
+  const stopped = planJob('终止', 'single', [row(1)])
+  stopped.state = 'stopped'
+  const paused = planJob('暂停', 'single', [row(2)])
+  paused.state = 'paused'
+  for (const job of [stopped, paused]) jobs.set(job.id, job)
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  await assert.rejects(queue.remove(paused), /完成或终止/)
+  await assert.rejects(queue.remove({ ...stopped, revision: 2 }), /任务已变化/)
+  assert.equal(jobs.size, 2)
+  await queue.remove(stopped)
+  assert.deepEqual(queue.snapshot().jobs, [paused])
+  await assert.rejects(queue.remove(stopped), /任务已变化/)
+  await queue.reload()
+  assert.deepEqual(queue.snapshot().jobs, [paused])
+})
+
+test('清空任务覆盖所有历史页，只提交确认时的任务，统一刷新一次报告', async (t) => {
+  const { session, jobs } = fixture()
+  const queue = new TaskQueue(session)
+  const pending = planJob('未结束', 'single', [row(1)])
+  pending.state = 'paused'
+  jobs.set(pending.id, pending)
+  for (let i = 0; i < 21; i++) {
+    const job = planJob('历史任务 ' + i, 'single', [row(1)])
+    job.state = 'stopped'
+    jobs.set(job.id, job)
+  }
+  t.after(queue.connect())
+  await flush()
+  const confirmed = removableJobs(queue.snapshot().jobs)
+  assert.equal(confirmed.length, 21)
+  const recent = planJob('确认后才结束', 'single', [row(2)])
+  recent.state = 'stopped'
+  jobs.set(recent.id, recent)
+  await queue.reload()
+  const remove = t.mock.method(session.jobs, 'remove')
+  const load = t.mock.method(session.reports, 'load')
+  await queue.remove(confirmed)
+  assert.equal(remove.mock.callCount(), 1)
+  assert.equal(load.mock.callCount(), 1)
+  assert.deepEqual(queue.snapshot().jobs, [pending, recent])
+  assert.deepEqual([...jobs.values()], [pending, recent])
+})
+
+test('执行异常只重跑当前用例，避免重复派发和批量复测冲突，原批次保持暂停', async (t) => {
+  const { session, jobs, reports, sent, prompts } = fixture()
+  const source = planJob(
+    '整组执行',
+    'batch',
+    [row(1), row(2), row(3)],
+    '检查筛选',
+  )
+  const passed = record(source, 0, 'passed')
+  const issue = record(source, 1, 'error')
+  source.state = 'paused'
+  jobs.set(source.id, source)
+  reports.set(passed.id, passed)
+  reports.set(issue.id, issue)
+  const original = structuredClone(source)
+  session.verifyTarget = async (task) => assert.equal(task.path, issue.path)
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const id = await queue.rerun(source.id, issue.id)
+  await flush()
+  const retry = jobs.get(id)!
+  assert.equal(retry.kind, 'single')
+  assert.equal(retry.rerunOf, source.id)
+  assert.equal(retry.rows.length, 1)
+  assert.deepEqual(retry.rows[0].task, source.rows[1].task)
+  assert.deepEqual(sent, [issue.path])
+  assert.ok(prompts[0].includes('检查筛选'))
+  const index = () =>
+    indexRetests(queue.snapshot().jobs, queue.snapshot().reports)
+  assert.equal(index().byReport.get(issue.id)?.pending, id)
+  await assert.rejects(queue.rerun(source.id, issue.id), /正在重新执行/)
+  await assert.rejects(queue.retest([issue.id]), /正在复测/)
+  const result = record(retry, 0, 'passed')
+  retry.state = 'finished'
+  reports.set(result.id, result)
+  await queue.reload()
+  await flush()
+  assert.equal(index().byReport.get(issue.id)?.latest.id, result.id)
+  assert.equal(acceptanceResult(source, index()).summary, '通过 2 · 未执行 1')
+  await assert.rejects(queue.rerun(source.id, issue.id))
+  assert.deepEqual(jobs.get(source.id), original)
+  assert.deepEqual(sent, [issue.path])
+})
+
 test('重跑使用最近一轮复测的快照，拒绝过期版本和篡改，更新整单结论', async (t) => {
   const { session, jobs, reports, sent, prompts } = fixture()
   const source = planJob('整单', 'batch', [row(1)])
@@ -1086,6 +1336,7 @@ test('重跑使用最近一轮复测的快照，拒绝过期版本和篡改，�
   t.after(() => rm(cwd, { recursive: true, force: true }))
   const dir = join(cwd, '.caserelay', 'tasks')
   await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, source.id + '.json'), JSON.stringify(source))
   await writeFile(join(dir, previous.id + '.json'), JSON.stringify(previous))
   const initial = {
     ...retry,
@@ -1113,6 +1364,125 @@ test('重跑使用最近一轮复测的快照，拒绝过期版本和篡改，�
   })
   assert.equal(acceptanceResult(source, history).label, '通过')
   assert.equal(history.byReport.get(final.id)?.attempts.length, 3)
+})
+
+test('任务菜单红点仅在队列执行时显示，跨任务保持，暂停、完成和终止后消失', async (t) => {
+  const { session, jobs, receipts } = fixture()
+  const dormant = planJob('待恢复', 'single', [row(3)])
+  jobs.set(dormant.id, dormant)
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  assert.equal(queue.hasRunningTask(), false)
+
+  const first = await queue.start('单条', 'single', [row(1)])
+  const next = await queue.start('批量', 'batch', [row(1), row(2)])
+  await flush()
+  assert.equal(queue.hasRunningTask(), true)
+  const run = jobs.get(first)!.rows[0].run!
+  receipts.set(run.id, {
+    runId: run.id,
+    steps: [],
+    preconditionBlocked: '环境不可用',
+  })
+  await queue.reload()
+  await flush()
+  assert.equal(jobs.get(first)!.state, 'finished')
+  assert.equal(queue.hasRunningTask(), true)
+  await queue.control(next, 'pause')
+  assert.equal(queue.hasRunningTask(), false)
+  await queue.control(next, 'resume')
+  assert.equal(queue.hasRunningTask(), true)
+  await queue.control(next, 'stop')
+  assert.equal(queue.hasRunningTask(), false)
+})
+
+test('侧栏跟随队列，切到聊天后只观察已派发的请求，结束时熄灭红点', async (t) => {
+  const { session, jobs, sent } = fixture()
+  const queue = new TaskQueue(session)
+  const activity = new TaskActivity()
+  const disconnect = queue.connect()
+  t.after(disconnect)
+  const detach = activity.track(queue, session.sessionId)
+  await flush()
+  assert.equal(activity.snapshot(), undefined)
+  const id = await queue.start('整单', 'batch', [row(1), row(2)])
+  await flush()
+  assert.equal(activity.snapshot()?.sessionId, session.sessionId)
+  await queue.control(id, 'pause')
+  assert.equal(activity.snapshot(), undefined)
+  await queue.control(id, 'resume')
+  await flush()
+  assert.equal(activity.snapshot()?.sessionId, session.sessionId)
+  disconnect()
+  detach()
+  const run = activity.snapshot()!.run!
+  assert.equal(run.id, jobs.get(id)!.rows[0].run!.id)
+  const entries: EventEntry[] = [
+    { event: { type: 'turn/end', data: { reason: { kind: 'completed' } } } },
+    {
+      event: {
+        type: 'user/message',
+        data: { source: { kind: 'user', rpcId: run.requestId } },
+      },
+    },
+  ]
+  const observers = new Set<() => void>()
+  const off = activity.watch(run, {
+    getSnapshot: () => ({ entries }),
+    subscribe: (fn) => {
+      observers.add(fn)
+      return () => observers.delete(fn)
+    },
+  })
+  t.after(off)
+  assert.equal(activity.snapshot()?.run, run)
+  entries.push({
+    event: { type: 'turn/end', data: { reason: { kind: 'completed' } } },
+  })
+  observers.forEach((fn) => fn())
+  assert.equal(activity.snapshot(), undefined)
+  assert.equal(observers.size, 0)
+  assert.deepEqual(sent, [row(1).path])
+})
+
+test('回到面板后仍在执行的请求保持红点，不自动恢复后续派发', async (t) => {
+  const { session, jobs, sent } = fixture()
+  const queue = new TaskQueue(session)
+  const activity = new TaskActivity()
+  const disconnect = queue.connect()
+  const detach = activity.track(queue, session.sessionId)
+  await flush()
+  const id = await queue.start('批量', 'batch', [row(1), row(2)])
+  await flush()
+  const run = jobs.get(id)!.rows[0].run!
+  disconnect()
+  detach()
+  const entries: EventEntry[] = [
+    {
+      event: {
+        type: 'user/message',
+        data: { source: { kind: 'user', rpcId: run.requestId } },
+      },
+    },
+  ]
+  session.events.getSnapshot = () => ({ entries })
+  const restored = new TaskQueue(session)
+  t.after(restored.connect())
+  t.after(activity.track(restored, session.sessionId))
+  assert.equal(activity.snapshot()?.run?.id, run.id)
+  await flush()
+  assert.equal(restored.hasRunningTask(), true)
+  assert.equal(activity.snapshot()?.sessionId, session.sessionId)
+  assert.deepEqual(restored.snapshot().scheduled, [])
+  entries.push({
+    event: { type: 'turn/end', data: { reason: { kind: 'aborted' } } },
+  })
+  await restored.reload()
+  await flush()
+  assert.equal(restored.hasRunningTask(), false)
+  assert.equal(activity.snapshot(), undefined)
+  assert.deepEqual(sent, [row(1).path])
 })
 
 test('缺少依赖不创建任务，派发前失去依赖则暂停，恢复后只发送一次', async (t) => {

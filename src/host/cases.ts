@@ -1,8 +1,18 @@
 import { lstat, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { validFolder, caseFile, serializeCase, readCase } from '@/shared/cases'
-import type { SaveCaseRequest } from '@/types/cases'
-import { check, replace, move, references, withProjectWrite } from './edits'
+import { environmentPattern, reportFolder } from '@/shared/reports'
+import { assertNotRunning } from './jobs'
+import { legacyReports, listProjectFiles } from './report-files'
+import type { CaseItem, SaveCaseRequest } from '@/types/cases'
+import {
+  check,
+  replace,
+  move,
+  references,
+  removeFiles,
+  withProjectWrite,
+} from './edits'
 import { loadRule } from './rules'
 
 export function saveCase(root: string, request: SaveCaseRequest) {
@@ -26,6 +36,59 @@ async function directory(root: string, folder: string, create: boolean) {
       throw new Error('请使用工作区内的真实目录。')
   }
   return dir
+}
+
+type DeleteTarget = Pick<CaseItem, 'path' | 'source'>
+
+export function deleteCase(
+  root: string,
+  target: DeleteTarget | DeleteTarget[],
+) {
+  return withProjectWrite(root, async () => {
+    const items = Array.isArray(target) ? target : [target]
+    if (!items.length) throw new Error('没有可删除的用例。')
+    const paths = new Set<string>()
+    const files: DeleteTarget[] = []
+    for (const item of items) {
+      if (typeof item?.path !== 'string' || typeof item.source !== 'string')
+        throw new Error('用例参数无效。')
+      const { path, source } = item
+      const parts = path.split('/')
+      const file = parts.pop()!
+      const folder = parts.join('/')
+      if (!validFolder(folder) || !caseFile.test(file))
+        throw new Error('用例路径无效。')
+      if (paths.has(path)) throw new Error('用例路径重复：' + path)
+      paths.add(path)
+      const absolute = join(await directory(root, folder, false), file)
+      await check(absolute, source, path + ' 已被修改，请刷新列表后重新选择。')
+      readCase(path, source)
+      files.push({ path: absolute, source })
+    }
+    await assertNotRunning(root, paths)
+    // 一次清理全部引用，避免先删除的用例改写同批其他用例的原文。
+    const keys = new Set(items.map(({ path }) => path.slice(0, -3)))
+    const edits = await references(root, 'relatedCases', keys, '')
+    await removeFiles(files, edits)
+  })
+}
+
+// 报告按完整用例路径关联，仍有归档时不可把编号分配给新用例。
+async function usedNames(root: string, folder: string, dir: string) {
+  const names = new Set(await readdir(dir))
+  for (const env of await listProjectFiles(root, reportFolder)) {
+    if (!env.isDirectory() || !environmentPattern.test(env.name)) continue
+    const location = [reportFolder, env.name, folder].join('/')
+    for (const file of await listProjectFiles(root, location)) {
+      if (file.isFile() && file.name.endsWith('.md') && file.name.includes('_'))
+        names.add(file.name.split('_')[0] + '.md')
+    }
+  }
+  for await (const report of legacyReports(root)) {
+    if (report.path.startsWith(folder + '/'))
+      names.add(report.path.slice(folder.length + 1))
+  }
+  return names
 }
 
 async function save(root: string, request: SaveCaseRequest) {
@@ -66,7 +129,7 @@ async function save(root: string, request: SaveCaseRequest) {
     }
   }
   const dir = await directory(root, folder, true)
-  const names = new Set(await readdir(dir))
+  const names = await usedNames(root, folder, dir)
   let next = 1n
   for (const name of names) {
     if (!caseFile.test(name)) continue

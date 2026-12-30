@@ -9,9 +9,12 @@ import { paginateReports } from '@/client/utils/reportPagination'
 import { indexRetests } from '@/shared/retests'
 import { paths } from '@/client/router/routes'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
+import { DeleteButton } from '@/client/components/DeleteButton'
 import { ReportGroup } from './ReportGroup'
+import { ReportCheck, reportDeleteDetail } from './ReportSelection'
+import type { Report } from '@/types/reports'
 import type { CaseOrigin } from '@/types/ui/routes'
-import type { ReportsPageProps } from '@/types/ui/reports'
+import type { ReportsPageProps, ReportSelection } from '@/types/ui/reports'
 
 export function ReportsPage({
   session,
@@ -26,6 +29,8 @@ export function ReportsPage({
   const returning = origin?.page === source && origin !== restored
   const targetId = jumpId ?? (returning ? origin.reportId : undefined)
   const [query, setQuery] = useState('')
+  const [checked, setChecked] = useState(() => new Set<Report>())
+  const [message, setMessage] = useState('')
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
   const { jobs, reports, error, loading } = useSyncExternalStore(
@@ -38,15 +43,47 @@ export function ReportsPage({
     [reports],
   )
 
+  // 勾选的是当前报告快照，刷新或出现新的复测时不自动替换为另一份报告。
+  const selection: ReportSelection = {
+    selected: checked,
+    toggle(items, value) {
+      setMessage('')
+      setChecked((old) => {
+        const next = new Set(old)
+        for (const item of items) {
+          if (value) next.add(item)
+          else next.delete(item)
+        }
+        return next
+      })
+    },
+  }
+  const chosen = [...checked].filter(
+    (r) =>
+      reports[r.id] === r &&
+      (!exceptions || (index.byReport.get(r.id)?.latest.id ?? r.id) === r.id),
+  )
+  function clearSelection() {
+    setChecked(new Set())
+  }
+  async function remove() {
+    await session.reports.remove(chosen)
+    clearSelection()
+    await queue.reload()
+    setMessage('已删除 ' + chosen.length + ' 份报告')
+  }
   function changePage(next: number) {
     setPage(next)
     scrollToTop()
   }
   function search(value: string) {
+    clearSelection()
+    setMessage('')
     setQuery(value)
     setPage(1)
   }
   function jump(id: string) {
+    clearSelection()
     if (exceptions) {
       navigate(paths.reports, { page: 'reports', reportId: id, expand: true })
     } else {
@@ -66,7 +103,12 @@ export function ReportsPage({
     { query, exceptions, requested, size, targetId },
     index,
   )
+  const pageReports = groups.flatMap((group) => group.visible)
+  const onPage = pageReports.filter((r) => checked.has(r)).length
   const navigation = { label: '报告', page, pages, change: changePage }
+  useEffect(() => {
+    if (activePage !== source) clearSelection()
+  }, [activePage, source])
   useEffect(() => {
     if (activePage !== source || loading) return
     if (page !== requested) setPage(page)
@@ -82,14 +124,18 @@ export function ReportsPage({
         <Button
           size="sm"
           disabled={loading}
-          onClick={() => void queue.reload()}
+          onClick={() => {
+            clearSelection()
+            setMessage('')
+            void queue.reload()
+          }}
         >
           刷新报告
         </Button>
       </header>
       {exceptions && (
         <p>
-          按原批次展示最新异常。可勾选同一批次中失败或阻塞的用例复测，历史记录保留在验收报告中。
+          按原批次展示最新异常。批量复测只执行本批勾选的可复测用例，批量删除包含跨页勾选的报告。
         </p>
       )}
       <Input
@@ -108,7 +154,35 @@ export function ReportsPage({
         last={last}
         loading={loading}
         clear={query ? () => search('') : undefined}
+        message={message}
       />
+      {!loading && pageReports.length > 0 && (
+        <div className="batch-tools report-delete-tools">
+          <ReportCheck
+            selection={selection}
+            items={pageReports}
+            label="本页全选"
+          />
+          {chosen.length > 0 && (
+            <>
+              <Button size="sm" onClick={clearSelection}>
+                清空选择
+              </Button>
+              <DeleteButton
+                kind="批量删除"
+                subject="报告"
+                items={chosen.map((r) => ({
+                  key: r.id,
+                  title: r.title,
+                  detail: reportDeleteDetail(r),
+                }))}
+                offPage={chosen.length - onPage}
+                onConfirm={remove}
+              />
+            </>
+          )}
+        </div>
+      )}
       {!loading && !total && (
         <p>
           {query || exceptions
@@ -121,6 +195,7 @@ export function ReportsPage({
           key={rows[0].batch}
           rows={rows}
           visible={visible}
+          selection={selection}
           exceptions={exceptions}
           session={session}
           queue={queue}

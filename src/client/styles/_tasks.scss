@@ -16,6 +16,15 @@
       color: var(--dsw-alias-label-secondary);
     }
   }
+  .task-history {
+    scroll-margin-top: 16px;
+    .page-summary {
+      padding: 0;
+    }
+  }
+  .task-center .list-pagination {
+    padding-top: 0;
+  }
   .task-card,
   .task-empty {
     --task-padding: clamp(14px, 2cqw, 20px);
@@ -40,7 +49,6 @@
     min-width: 0;
   }
   .task-name,
-  .task-meta,
   .task-controls,
   .task-case > div,
   .task-summary,
@@ -51,8 +59,9 @@
     flex-wrap: wrap;
     gap: 6px 10px;
   }
-  .task-name {
-    font-size: 17px;
+  .task-name .case-title-link {
+    min-width: 0;
+    font-weight: inherit;
   }
   .task-name,
   .task-case {
@@ -64,19 +73,12 @@
       }
     }
   }
-  .task-meta,
   .task-case small,
   .task-rules small,
   .task-rules code {
     font-size: 12px;
     color: var(--dsw-alias-label-secondary);
     margin-top: 4px;
-  }
-  .task-meta {
-    gap: 2px 14px;
-    code {
-      user-select: all;
-    }
   }
   .task-summary,
   .task-context {
@@ -221,26 +223,6 @@
     header > p {
       flex: 1 1 260px;
       opacity: 1;
-    }
-    details {
-      font-size: 13px;
-      margin-top: 8px;
-      summary {
-        color: var(--dsw-alias-label-secondary);
-        cursor: pointer;
-        width: fit-content;
-      }
-      ol {
-        margin: 10px 0 0;
-        padding-inline-start: 20px;
-      }
-      li + li {
-        margin-top: 8px;
-      }
-      small {
-        display: block;
-        color: var(--dsw-alias-label-secondary);
-      }
     }
   }
   .task-item .task-result {

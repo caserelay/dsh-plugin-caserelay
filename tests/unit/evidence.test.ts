@@ -1,6 +1,27 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readStepResults } from '@/client/utils/evidence'
+import {
+  describeExecutionError,
+  readStepResults,
+} from '@/client/utils/evidence'
+
+test('新旧通信异常均突出中文原因，原始错误保留在详情中', () => {
+  const detail = 'DeepSeek Messages transport failed'
+  for (const text of [detail, '模型通信失败（' + detail + '）。'])
+    assert.deepEqual(describeExecutionError(text), {
+      title: '模型通信失败',
+      detail,
+    })
+  assert.deepEqual(describeExecutionError('模型请求超时（TIMEOUT）。'), {
+    title: '模型请求超时',
+    detail: 'TIMEOUT',
+  })
+  assert.deepEqual(describeExecutionError('其他异常'), {
+    title: '执行异常',
+    detail: '其他异常',
+  })
+  assert.equal(describeExecutionError('模型通信失败').detail, '')
+})
 
 test('用实际步骤编号关联结果，缺失步骤不会导致后续结果错位', () => {
   const { results, note } = readStepResults(

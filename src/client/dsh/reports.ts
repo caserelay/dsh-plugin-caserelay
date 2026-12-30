@@ -8,11 +8,20 @@ import {
   reportId,
   environmentPattern,
 } from '@/shared/reports'
-import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
+import {
+  insideWorkspace,
+  workspaceLocation,
+  runProjectCommand,
+} from '@/client/dsh/project'
 import type { ClientContext } from '@/types/dsh/client'
 import type { Recording, Report } from '@/types/reports'
 
-export function reportStore(ctx: ClientContext, id: string) {
+export function reportStore(
+  ctx: ClientContext,
+  id: string,
+  isCurrent = () => true,
+) {
+  const originals = new WeakMap<Report, { path: string; source: string }>()
   const files = ctx.remote.workspaceFiles
   const listeners = new Set<() => void>()
   const waiting = new Map<string, Recording>()
@@ -45,6 +54,36 @@ export function reportStore(ctx: ClientContext, id: string) {
       if (reply.value?.result?.kind !== 'success')
         throw new Error(reply.value?.result?.text || '保存失败。')
       listeners.forEach((fn) => fn())
+    },
+    async remove(target: Report | Report[]) {
+      if (!isCurrent()) throw new Error('工作区已切换。')
+      const items = Array.isArray(target) ? target : [target]
+      // 刚完成的任务可能仍使用内存中的回执，整批只补读一次归档。
+      const saved = items.some((r) => !originals.has(r))
+        ? new Map((await this.load()).reports.map((r) => [r.id, r]))
+        : undefined
+      const inputs = items.map((report) => {
+        const input = originals.get(report)
+        if (input) return input
+        const r = saved?.get(report.id)
+        if (
+          !r ||
+          r.path !== report.path ||
+          r.started !== report.started ||
+          r.environment !== report.environment ||
+          r.platform !== report.platform ||
+          r.status !== report.status
+        )
+          throw new Error('报告已变化，请刷新后再删除。')
+        return originals.get(r)!
+      })
+      if (!isCurrent()) throw new Error('工作区已切换。')
+      await runProjectCommand(
+        ctx,
+        id,
+        'delete-report ' +
+          JSON.stringify(Array.isArray(target) ? inputs : inputs[0]),
+      )
     },
     async load(jobs: Job[] = []) {
       const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd ?? ''
@@ -103,10 +142,13 @@ export function reportStore(ctx: ClientContext, id: string) {
             !insideWorkspace(root, reply.value.absolutePath, path)
           )
             throw new Error()
-          const source = new TextDecoder().decode(reply.value.data)
+          const source = new TextDecoder('utf-8', {
+            fatal: true,
+            ignoreBOM: true,
+          }).decode(reply.value.data)
           const legacy = path.startsWith(legacyReportFolder + '/')
           const item = legacy
-            ? parseReport(JSON.parse(source))
+            ? parseReport(JSON.parse(source.replace(/^\uFEFF/, '')))
             : readMarkdownReport(path.slice(reportFolder.length + 1), source)
           if (!('id' in item)) {
             plans.set(item.batch, item)
@@ -119,6 +161,7 @@ export function reportStore(ctx: ClientContext, id: string) {
             return
           }
           ids.add(item.id)
+          originals.set(item, { path, source })
           reports.push(item)
         } catch {
           errors.push('无法读取 ' + path)

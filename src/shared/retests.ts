@@ -1,7 +1,7 @@
 import { addArchiveHistory } from './archive'
 import { reportId } from './reports'
-import { jobPending, jobTask, runnable } from '@/shared/jobs'
-import { sameRetest, summarizeOutcomes } from '@/shared/reports'
+import { canRerun, jobPending, jobTask, runnable } from '@/shared/jobs'
+import { outcomes, sameRetest, summarizeOutcomes } from '@/shared/reports'
 import { sameRules } from '@/shared/rules'
 import type { Acceptance } from '@/types/execution'
 import type { Job, JobRow } from '@/types/jobs'
@@ -33,7 +33,11 @@ export interface CaseHistory {
 }
 
 export function isException(report: Report) {
-  return report.status === 'failed' || report.status === 'blocked'
+  return (
+    report.status === 'failed' ||
+    report.status === 'blocked' ||
+    report.status === 'error'
+  )
 }
 
 export function canRetest(report: Report, history?: CaseHistory) {
@@ -88,7 +92,7 @@ export function indexRetests(jobs: Job[], reports: Record<string, Report>) {
     }
   }
 
-  // 按上一份报告追溯多轮复测和待核实重跑，结果不依赖任务目录的读取顺序。
+  // 按上一份报告追溯多轮复测和单条重跑，结果不依赖任务目录的读取顺序。
   for (const [id, history] of byReport) {
     const { original, latest, task } = history
     if (
@@ -103,15 +107,16 @@ export function indexRetests(jobs: Job[], reports: Record<string, Report>) {
       if (link.batch !== original.batch || link.original !== original.id)
         continue
       const target = jobTask(job, row.task!)
-      if (latest.status === 'unknown') {
+      if (job.rerunOf) {
         // 重新执行沿用上一轮的规则，复测时可能已换过规则。
         if (
+          !canRerun(latest.status) ||
           job.rerunOf !== latest.batch ||
           !sameTarget(history.tasks.get(id)!, target)
         )
           continue
       } else if (
-        job.rerunOf ||
+        !isException(latest) ||
         !(job.reuseRules === false ? sameExecutionTarget : sameTarget)(
           task,
           target,
@@ -149,6 +154,10 @@ export function indexRetests(jobs: Job[], reports: Record<string, Report>) {
 export type RetestIndex = ReturnType<typeof indexRetests>
 
 export function acceptanceResult(job: Job, index: RetestIndex) {
+  return acceptanceOverview(job, index).result
+}
+
+export function acceptanceOverview(job: Job, index: RetestIndex) {
   const rows = job.sharedPlan ? job.rows : runnable(job)
   const effective = rows.map((row) => {
     const history = row.run
@@ -164,20 +173,25 @@ export function acceptanceResult(job: Job, index: RetestIndex) {
     effective.some((item) => !item.status),
   )
   const skipped = job.sharedPlan?.skipped ?? job.rows.length - rows.length
+  const issue = (['error', 'blocked', 'unknown'] as const).find((status) =>
+    effective.some((item) => item.status === status),
+  )
   const label =
     result.tone === 'success'
       ? '通过'
       : result.tone === 'danger'
         ? '未通过'
-        : effective.some((item) => item.status === 'blocked')
-          ? '阻塞'
-          : effective.some((item) => item.status === 'unknown')
-            ? '待核实'
-            : '未完成'
+        : issue
+          ? outcomes[issue]
+          : '未完成'
   return {
-    label,
-    tone: result.tone,
-    summary: result.summary + (skipped ? ' · 跳过 ' + skipped : ''),
+    passed: effective.filter((item) => item.status === 'passed').length,
+    total: effective.length + skipped,
+    result: {
+      label,
+      tone: result.tone,
+      summary: result.summary + (skipped ? ' · 跳过 ' + skipped : ''),
+    },
   }
 }
 
@@ -203,7 +217,7 @@ export function retestPlan(index: RetestIndex, ids: string[]) {
       retest: { batch: original.batch, original: original.id, previous: id },
     })
   }
-  if (!source) throw new Error('请选择失败或阻塞的用例。')
+  if (!source) throw new Error('请选择失败、执行异常或阻塞的用例。')
   const rows = source.rows.flatMap((row) => selected.get(row.path) ?? [])
   return { source, rows }
 }

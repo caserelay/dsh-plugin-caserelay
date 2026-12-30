@@ -29,11 +29,14 @@ export async function withProjectWrite<T>(
   }
 }
 
-export async function check(path: string, source: string) {
+export async function check(
+  path: string,
+  source: string,
+  changedMessage = '用例已被修改。请保留当前编辑内容，重新读取后再保存。',
+) {
   const info = await lstat(path)
   if (!info.isFile()) throw new Error('用例文件无效。')
-  if ((await readFile(path, 'utf8')) !== source)
-    throw new Error('用例已被修改。请保留当前编辑内容，重新读取后再保存。')
+  if ((await readFile(path, 'utf8')) !== source) throw new Error(changedMessage)
   return info.mode
 }
 
@@ -64,10 +67,15 @@ async function* files(dir: string, levels: RegExp[]): AsyncGenerator<string> {
 export async function references(
   root: string,
   field: 'rules' | 'relatedCases',
-  oldKey: string,
+  oldKey: string | ReadonlySet<string>,
   newKey: string,
 ) {
   const base = join(root, 'docs/cases')
+  const keys = typeof oldKey === 'string' ? new Set([oldKey]) : oldKey
+  const excluded =
+    field === 'relatedCases'
+      ? new Set([...keys].map((key) => join(base, key + '.md')))
+      : undefined
   const edits: { path: string; before: string; after: string }[] = []
   for (const path of [join(root, 'docs'), base]) {
     const info = await lstat(path).catch((e) => {
@@ -87,14 +95,44 @@ export async function references(
     if (!info) continue
     if (!info.isDirectory()) throw new Error('请使用工作区内的真实目录。')
     for await (const path of files(dir, [...levels])) {
-      if (field === 'relatedCases' && path === join(base, oldKey + '.md'))
-        continue
+      if (excluded?.has(path)) continue
       const before = await readFile(path, 'utf8')
-      const after = redirectReference(before, oldKey, newKey, field)
+      const after = redirectReference(before, keys, newKey, field)
       if (before !== after) edits.push({ path, before, after })
     }
   }
   return edits
+}
+
+// 先在原目录暂存待删除文件，关联文件更新失败时可以一起还原。
+export async function removeFiles(
+  files: { path: string; source?: string }[],
+  edits: Awaited<ReturnType<typeof references>>,
+) {
+  const staged: { path: string; temp: string }[] = []
+  let written = 0
+  try {
+    for (const { path, source } of files) {
+      if (
+        !(await lstat(path)).isFile() ||
+        (source !== undefined && (await readFile(path, 'utf8')) !== source)
+      )
+        throw new Error('文件已变化，请刷新后再删除。')
+      const temp = path + '.' + randomUUID() + '.tmp'
+      await rename(path, temp)
+      staged.push({ path, temp })
+    }
+    for (const { path, before, after } of edits) {
+      await replace(path, before, after)
+      written++
+    }
+  } catch (error) {
+    for (const { path, temp } of staged.reverse()) await rename(temp, path)
+    for (const { path, before, after } of edits.slice(0, written).reverse())
+      await replace(path, after, before)
+    throw error
+  }
+  for (const { temp } of staged) await unlink(temp)
 }
 
 export async function move(

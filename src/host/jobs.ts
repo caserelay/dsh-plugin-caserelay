@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   jobsFolder,
+  jobPending,
   parseJob,
   receiptsFolder,
   runnable,
@@ -18,11 +19,22 @@ import {
   rerunRow,
 } from '@/shared/jobs'
 import { sameTarget } from '@/shared/retests'
+import { restoreArchivedBatch } from '@/shared/archive'
 import { loadRule } from '@/host/rules'
 import { sameRules, rulePath, sameRule } from '@/shared/rules'
-import { readPublished, readProjectText } from './report-files'
+import {
+  listProjectFiles,
+  projectFile,
+  readPublished,
+  readProjectText,
+} from './report-files'
 import { createHash } from 'node:crypto'
-import { reportId, sameRetest, isArchiveBatch } from '@/shared/reports'
+import {
+  hubBatchId,
+  reportId,
+  sameRetest,
+  isArchiveBatch,
+} from '@/shared/reports'
 import type { Receipt } from '@/types/execution'
 
 async function location(root: string, folder: string, id: string) {
@@ -51,7 +63,56 @@ async function load(file: string) {
 export async function readJob(root: string, id: string) {
   const job = await load(await location(root, jobsFolder, id))
   if (job && job.id !== id) throw new Error('任务编号不一致。')
+  const parent = job?.rows[0].retest?.batch
+  if (
+    job &&
+    parent &&
+    reportId.test(parent) &&
+    !jobPending(job) &&
+    !(await projectFile(root, jobsFolder + '/' + parent + '.json'))?.stat
+  ) {
+    const batch = hubBatchId(job.created, job.id)
+    for (const row of job.rows) {
+      if (!row.task || !row.run) continue
+      const report = await readPublished(
+        root,
+        row.task.environment.name +
+          '/' +
+          row.path.slice(0, -3) +
+          '_' +
+          batch +
+          '.md',
+      )
+      if (report && 'id' in report) restoreArchivedBatch(row, report)
+    }
+  }
   return job
+}
+
+export async function assertNotRunning(
+  root: string,
+  target: string | ReadonlySet<string>,
+  reports?: ReadonlySet<string>,
+) {
+  const paths = typeof target === 'string' ? new Set([target]) : target
+  for (const entry of await listProjectFiles(root, jobsFolder)) {
+    if (!entry.isFile() || !entry.name.endsWith('.json')) continue
+    const id = entry.name.slice(0, -5)
+    if (!reportId.test(id)) continue
+    const job = await readJob(root, id)
+    if (!job || !jobPending(job)) continue
+    const active = job.rows.find(
+      (row) =>
+        paths.has(row.path) &&
+        (!reports ||
+          (row.run && reports.has(row.run.id)) ||
+          (row.retest &&
+            (reports.has(row.retest.original) ||
+              reports.has(row.retest.previous)))),
+    )
+    if (active)
+      throw new Error(`仍有任务使用 ${active.path}，请先完成或终止任务。`)
+  }
 }
 
 // One writer per job. A stale panel must never submit the next case.
@@ -59,11 +120,43 @@ const writers = new Set<string>()
 export async function saveJob(root: string, value: unknown) {
   const job = parseJob(value)
   if (job.revision === 1) {
+    const parent = job.rows[0].retest?.batch
+    if (
+      parent &&
+      reportId.test(parent) &&
+      !(await projectFile(root, jobsFolder + '/' + parent + '.json'))?.stat
+    )
+      throw new Error('原任务已删除，请刷新后重新选择报告。')
     if (job.rerunOf) {
-      const source = await load(await location(root, jobsFolder, job.rerunOf))
-      if (source?.id !== job.rerunOf) throw new Error('未找到待核实的原任务。')
+      const source = await readJob(root, job.rerunOf)
+      if (source?.id !== job.rerunOf)
+        throw new Error('未找到重新执行的原任务。')
       const row = job.rows[0]
-      const prior = rerunRow(source, row.retest!.previous)
+      const previous = row.retest!.previous
+      const original = source.rows.find((item) => item.run?.id === previous)
+      // 旧任务把通信异常记为失败。仅按同一次执行的归档报告修正内存状态。
+      if (original?.task && original.status === 'failed') {
+        const batch = hubBatchId(source.created, source.id)
+        const report = await readPublished(
+          root,
+          original.task.environment.name +
+            '/' +
+            original.path.slice(0, -3) +
+            '_' +
+            batch +
+            '.md',
+        )
+        if (
+          report &&
+          'id' in report &&
+          report.id === previous &&
+          report.started === original.run?.started &&
+          report.platform === original.task.platform &&
+          report.status === 'error'
+        )
+          original.status = 'error'
+      }
+      const prior = rerunRow(source, previous)
       if (
         !sameRetest(row.retest, prior.retest) ||
         !sameTarget(jobTask(job, row.task!), prior.task) ||
@@ -133,7 +226,7 @@ export async function saveJob(root: string, value: unknown) {
   if (writers.has(file)) throw new Error('任务正在更新，请刷新任务。')
   writers.add(file)
   try {
-    const previous = await load(file)
+    const previous = await readJob(root, job.id)
     if (
       (previous?.revision ?? 0) + 1 !== job.revision ||
       (previous &&

@@ -27,7 +27,7 @@ export interface RunEvent {
     meta?: { caserelayResult?: unknown; caserelayDrafts?: unknown }
     isError?: boolean
     name?: string
-    reason?: { kind: string; error?: { message?: string } }
+    reason?: { kind: string; error?: { code?: string; message?: string } }
   }
 }
 
@@ -35,4 +35,4 @@ export type EventBlock = { type: string; text?: string }
 
 export type ToolTurn =
   | { status: 'submitted'; payload: unknown }
-  | { status: 'running' | 'unknown' | 'failed' | 'cancelled'; text: string }
+  | { status: 'running' | 'unknown' | 'error' | 'cancelled'; text: string }

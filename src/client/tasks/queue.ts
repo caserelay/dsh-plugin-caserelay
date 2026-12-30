@@ -1,5 +1,6 @@
 import {
   awaitingStop,
+  canRerun,
   currentRow,
   jobPending,
   jobPrompt,
@@ -98,6 +99,21 @@ export class TaskQueue {
   private readDisk = false
   constructor(private session: CheckSession) {}
   snapshot = () => this.state
+  runningJob() {
+    const { jobs, scheduled } = this.state
+    if (scheduled.length) return jobs.find((job) => job.id === scheduled[0])
+    // 返回面板时只认当前会话仍在运行的请求。待恢复的计划不点亮红点，也不会自动派发。
+    return jobs.find((job) => {
+      if (job.state !== 'running') return false
+      const run = currentRow(job)?.run
+      if (!run || run.sessionId !== this.session.sessionId) return false
+      const { entries } = this.session.events.getSnapshot()
+      return (
+        readRun(entries, run.id, undefined, run.requestId)?.status === 'running'
+      )
+    })
+  }
+  hasRunningTask = () => !!this.runningJob()
   subscribe = (fn: () => void) => {
     this.listeners.add(fn)
     return () => {
@@ -261,7 +277,7 @@ export class TaskQueue {
           !history ||
           history.latest.batch !== batch ||
           history.latest.id !== id ||
-          history.latest.status !== 'unknown' ||
+          !canRerun(history.latest.status) ||
           history.pending
         )
           throw new Error('该用例已有新结果或正在重新执行，请刷新任务。')
@@ -296,6 +312,45 @@ export class TaskQueue {
     this.tick()
     return job.id
   }
+
+  remove = (target: Job | Job[]) =>
+    this.enqueue(
+      async () => {
+        const targets = Array.isArray(target) ? target : [target]
+        if (!this.connected || this.state.loading || !targets.length)
+          throw new Error('任务已变化，请刷新后重试。')
+        const current = new Map(this.state.jobs.map((job) => [job.id, job]))
+        for (const { id, revision } of targets) {
+          const job = current.get(id)
+          if (!job || job.revision !== revision)
+            throw new Error('任务已变化，请刷新后重试。')
+          if (jobPending(job)) throw new Error('请先完成或终止任务。')
+          current.delete(id)
+        }
+        try {
+          await this.session.jobs.remove(target)
+        } catch (e) {
+          // 文件系统可能只完成了部分删除，按磁盘实际状态刷新列表。
+          if (targets.length > 1 && this.connected) void this.reload()
+          throw e
+        }
+        const jobs = [...current.values()]
+        // 删除本地计划后，重新从 Markdown 绑定原批次和复测，避免继续使用已删除的任务编号。
+        try {
+          const history = await this.session.reports.load(jobs)
+          this.update({
+            jobs,
+            reports: Object.fromEntries(history.reports.map((r) => [r.id, r])),
+            error: history.errors.join('、'),
+          })
+        } catch (e) {
+          this.update({ jobs, error: '任务已删除，请刷新报告。' + message(e) })
+        }
+      },
+      () => {
+        // 在确认框中显示删除错误，其他任务继续派发。
+      },
+    )
 
   control = (id: string, action: 'pause' | 'resume' | 'stop') =>
     this.enqueue(async () => {
@@ -435,10 +490,15 @@ export class TaskQueue {
       if (
         retry ||
         (disk && (!answer || answer.status === 'running')) ||
-        answer?.status === 'unknown'
+        answer?.status === 'unknown' ||
+        answer?.status === 'error'
       ) {
         const receipt = await this.session.jobs.receipt(run.id)
-        if (receipt) answer = receiptResult(receipt, run.id, task.count)
+        if (receipt) {
+          const saved = receiptResult(receipt, run.id, task.count)
+          if (answer?.status !== 'error' || saved.status !== 'unknown')
+            answer = saved
+        }
       }
       if (!answer || answer.status === 'running') return
       if (retry && answer.status === 'unknown') return
@@ -478,7 +538,7 @@ export class TaskQueue {
     const remaining = rows.some((r) => r.task && !r.status)
     const pause =
       report.cleanupIssue ||
-      ['cancelled', 'unknown', 'blocked'].includes(status)
+      ['cancelled', 'unknown', 'blocked', 'error'].includes(status)
     const state =
       job.state === 'stopped'
         ? 'stopped'
@@ -494,7 +554,9 @@ export class TaskQueue {
         state === 'paused' && pause
           ? report.cleanupIssue
             ? '上条用例的数据清理未完成，请核对残留数据后再继续。'
-            : '请核对上条结果，确认后可继续剩余用例。'
+            : status === 'error'
+              ? '上条用例执行异常。点击「继续」将从下一条用例开始。'
+              : '请核对上条结果，确认后可继续剩余用例。'
           : '',
     })
   }

@@ -4,6 +4,8 @@ import {
   IconPlayOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
+import { ReportBody } from '@/client/components/ReportBody'
+import { PlannedSteps } from '@/client/components/ReportNotes'
 import { StepGallery } from '@/client/components/StepEvidence'
 import { outcomeLabel } from '@/shared/reports'
 import { evidenceSummary, readStepResults } from '@/client/utils/evidence'
@@ -42,6 +44,49 @@ export function TaskResult({
       setBusy(undefined)
     }
   }
+  const controls = newer ? (
+    <small role="status">最新结果 · {outcomeLabel(newer)}</small>
+  ) : history?.pending ? (
+    <small role="status">已创建单条任务 · {history.pending.slice(0, 8)}</small>
+  ) : (
+    <div className="task-controls">
+      {unknown && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!!busy}
+          icon={<IconRefreshOutlineRegular />}
+          title="重新读取回执和截图"
+          onClick={() => void handle('check')}
+        >
+          {busy === 'check' ? '核对中…' : '重新核对'}
+        </Button>
+      )}
+      {history && (
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={!!busy}
+          icon={<IconPlayOutlineRegular />}
+          title="仅重新执行这条用例，沿用本轮环境、平台、业务规则和追加提示词"
+          onClick={() => void handle('run')}
+        >
+          {busy === 'run' ? '创建中…' : '重新执行'}
+        </Button>
+      )}
+    </div>
+  )
+  if (report.status === 'error')
+    return (
+      <>
+        <ReportBody
+          report={{ tool: 'Ego Lite', ...report }}
+          session={session}
+          issueActions={controls}
+        />
+        {error && <small role="alert">{error}</small>}
+      </>
+    )
   const empty =
     !report.available.length &&
     !report.preconditionBlocked &&
@@ -61,56 +106,14 @@ export function TaskResult({
             {evidenceSummary(report).summary}
           </b>
         )}
-        {unknown &&
-          (newer ? (
-            <small role="status">最新结果 · {outcomeLabel(newer)}</small>
-          ) : history?.pending ? (
-            <small role="status">
-              已创建单条任务 · {history.pending.slice(0, 8)}
-            </small>
-          ) : (
-            <div className="task-controls">
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!busy}
-                icon={<IconRefreshOutlineRegular />}
-                title="重新读取回执和截图"
-                onClick={() => void handle('check')}
-              >
-                {busy === 'check' ? '核对中…' : '重新核对'}
-              </Button>
-              {history && (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  disabled={!!busy}
-                  icon={<IconPlayOutlineRegular />}
-                  title="仅重新执行这条用例，沿用本轮环境、平台、业务规则和追加提示词"
-                  onClick={() => void handle('run')}
-                >
-                  {busy === 'run' ? '创建中…' : '重新执行'}
-                </Button>
-              )}
-            </div>
-          ))}
+        {unknown && controls}
       </header>
       {error && <small role="alert">{error}</small>}
       {unknown && checked && !busy && !newer && !history?.pending && (
         <small role="status">当前证据仍不完整，请核对原会话。</small>
       )}
       {empty ? (
-        <details>
-          <summary>查看计划步骤（{report.actions.length}）</summary>
-          <ol>
-            {report.actions.map((action, index) => (
-              <li key={index}>
-                {action}
-                <small>预期结果 · {report.expected[index]}</small>
-              </li>
-            ))}
-          </ol>
-        </details>
+        <PlannedSteps report={report} />
       ) : (
         <StepGallery
           key={report.id}
