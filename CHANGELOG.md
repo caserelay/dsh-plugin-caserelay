@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v1.1.0
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.2.2...v1.1.0)
+
+### 🚀 Enhancements
+
+- Optimize features ([f0e7992](https://github.com/caserelay/dsh-plugin-caserelay/commit/f0e7992))
+
+### ❤️ Contributors
+
+- Wenqing <wenqing@kerrylan.com>
+
 ## v0.2.2
 
 [compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.2.1...v0.2.2)
