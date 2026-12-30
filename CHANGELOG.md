@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v1.2.0
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v1.1.0...v1.2.0)
+
+### 🚀 Enhancements
+
+- Enhance case management, task execution and reporting ([80cb2e2](https://github.com/caserelay/dsh-plugin-caserelay/commit/80cb2e2))
+
+### ❤️ Contributors
+
+- Wenqing <wenqing@kerrylan.com>
+
 ## v1.1.0
 
 [compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v0.2.2...v1.1.0)
