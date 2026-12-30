@@ -1,10 +1,12 @@
 @use "./tasks";
+@use "./dependencies";
 @use "./generate";
 @use "./cases";
 @use "./rules";
 @use "./pagination";
 @use "./editor";
 @use "./batch";
+@use "./prompt";
 @use "./detail";
 @use "./reports";
 .caserelay-panel {
@@ -39,6 +41,23 @@
     padding-bottom: 16px;
     border-bottom: 1px solid var(--dsw-alias-border-l4);
   }
+  .field-help {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--dsw-alias-label-secondary);
+    cursor: help;
+    &:hover,
+    &:focus-visible {
+      color: var(--case-link);
+      background: color-mix(in srgb, var(--case-link) 4%, transparent);
+    }
+  }
   .project-home {
     padding: 0;
     border: 0;
@@ -54,18 +73,6 @@
       outline: 2px solid var(--dsw-alias-state-business-primary);
       outline-offset: 4px;
     }
-  }
-  .project-name strong {
-    font-size: 19px;
-    letter-spacing: -0.5px;
-  }
-  .project-name strong::before {
-    content: "✓";
-    background: #14735f;
-    color: white;
-    padding: 3px 7px;
-    border-radius: 9px;
-    margin-right: 9px;
   }
   h1 {
     margin: 0;
@@ -156,7 +163,18 @@
     flex: 1 1 230px;
     gap: 16px;
     strong {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 19px;
+      letter-spacing: -0.5px;
       white-space: nowrap;
+      &::before {
+        content: "";
+        width: 28px;
+        height: 28px;
+        background: url("../../../icon.svg") center / contain no-repeat;
+      }
     }
     h1 {
       font-size: 18px;

@@ -11,17 +11,20 @@ export interface ExecutionPromptProps {
   batch?: boolean
 }
 
-export interface RunOptionsProps {
-  environments: Environment[]
-  environment: string
-  choose: (name: string) => void
-  platforms: string[]
-  platform: string
-  setPlatform: (name: string) => void
-  children: ReactNode
-}
+export type RunOptionsProps = { children: ReactNode } & (
+  | { fixed: Pick<Acceptance, 'environment' | 'platform'> }
+  | {
+      environments: Environment[]
+      environment: string
+      choose: (name: string) => void
+      platforms: string[]
+      platform: string
+      setPlatform: (name: string) => void
+    }
+)
 
 export interface ConnectionPageProps {
+  active: boolean
   session?: CheckSession
   busy: boolean
 }

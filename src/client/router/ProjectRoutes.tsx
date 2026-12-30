@@ -1,3 +1,4 @@
+import { CaseContext, useCases } from '@/client/hooks/useCases'
 import { TaskQueue } from '@/client/tasks/queue'
 import { TasksPage } from '@/client/pages/TasksPage'
 import { useMemo, useEffect } from 'react'
@@ -27,7 +28,9 @@ export function ProjectRoutes({
     [session, project.root],
   )
   useEffect(() => queue?.connect(), [queue])
+  const catalog = useCases(cases, project)
   const casesActive =
+    page === 'rules' ||
     page === listPage ||
     page === 'create' ||
     page === 'generate' ||
@@ -37,7 +40,7 @@ export function ProjectRoutes({
     page === 'detail'
   // Preserve in-flight tasks and unsaved changes when switching menu sections.
   return (
-    <>
+    <CaseContext.Provider value={catalog}>
       {page === 'tasks' &&
         (session && queue ? (
           <TasksPage session={session} queue={queue} />
@@ -45,8 +48,9 @@ export function ProjectRoutes({
           <p>请先打开项目会话。</p>
         ))}
       {(reportPage === 'reports' || reportPage === 'exceptions') &&
-        (session ? (
+        (session && queue ? (
           <ReportsPage
+            queue={queue}
             key={reportPage}
             session={session}
             exceptions={reportPage === 'exceptions'}
@@ -75,13 +79,7 @@ export function ProjectRoutes({
       >
         <EnvironmentsPage project={project} busy={busy} save={save} />
       </section>
-      <section
-        hidden={page !== 'check'}
-        aria-label="连接检查"
-        id="cr-check-panel"
-      >
-        <ConnectionPage session={session} busy={busy} />
-      </section>
-    </>
+      <ConnectionPage session={session} busy={busy} active={page === 'check'} />
+    </CaseContext.Provider>
   )
 }

@@ -1,7 +1,30 @@
+import type { RuleMap } from '@/types/cases'
 import type { outcomes } from '@/shared/reports'
 import type { Acceptance, ExecutionNotes } from '@/types/execution'
 
+// batch 和 original 始终指向首轮验收，previous 指向本次选中的上一份异常报告。
+export interface RetestLink {
+  batch: string
+  original: string
+  previous: string
+}
+
+export interface BatchPlan {
+  title: string
+  caseKeys: string[]
+  skipped: number
+}
 export interface Report extends ExecutionNotes {
+  batchId?: string
+  originalBatchId?: string
+  plan?: BatchPlan
+  needsPlan?: boolean
+  snapshots?: RuleMap
+  assets?: Record<number, string>
+  tool?: string
+  site?: string
+  caseRevision?: string
+  retest?: RetestLink
   id: string
   batch: string
   total: number
@@ -18,6 +41,7 @@ export interface Report extends ExecutionNotes {
 }
 
 export interface Recording {
+  retest?: RetestLink
   requestId?: string
   id: string
   started: number

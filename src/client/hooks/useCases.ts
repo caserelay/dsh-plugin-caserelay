@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react'
-import type { CaseItem, CaseStore } from '@/types/cases'
+import { createContext, useContext, useState, useEffect } from 'react'
+import type { CaseItem, CaseStore, RuleFile } from '@/types/cases'
 import type { Project } from '@/types/project'
 
-export function useCases(store: CaseStore, project: Project) {
+export function useCases(store: CaseStore | undefined, project: Project) {
+  const [library, setLibrary] = useState<RuleFile[]>([])
+  const [ruleErrors, setRuleErrors] = useState<string[]>([])
   const [folders, setFolders] = useState<string[]>([])
   const [items, setItems] = useState<CaseItem[]>([])
   const [errors, setErrors] = useState<string[]>([])
@@ -10,6 +12,7 @@ export function useCases(store: CaseStore, project: Project) {
   const [revision, refresh] = useState(0)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
+    if (!store) return
     let stale = false
     setLoading(true)
     store
@@ -17,6 +20,8 @@ export function useCases(store: CaseStore, project: Project) {
       .then(
         (data) => {
           if (!stale) {
+            setLibrary(data.library)
+            setRuleErrors(data.ruleErrors)
             setFolders(data.folders)
             setItems(data.items)
             setErrors(data.errors)
@@ -24,6 +29,8 @@ export function useCases(store: CaseStore, project: Project) {
         },
         (e) => {
           if (!stale) {
+            setLibrary([])
+            setRuleErrors([e.message])
             setFolders([])
             setItems([])
             setErrors([e.message])
@@ -41,5 +48,23 @@ export function useCases(store: CaseStore, project: Project) {
     setMessage(msg || '')
     if (msg) refresh((n) => n + 1)
   }
-  return { folders, items, errors, loading, message, saved }
+  return {
+    library,
+    ruleErrors,
+    folders,
+    items,
+    errors,
+    loading,
+    message,
+    saved,
+  }
+}
+
+export const CaseContext = createContext<ReturnType<typeof useCases> | null>(
+  null,
+)
+export function useCatalog() {
+  const data = useContext(CaseContext)
+  if (!data) throw new Error('请先打开项目。')
+  return data
 }

@@ -1,3 +1,8 @@
+import type { FileUploadService } from '@deepseek-ai/dsh-client-file-upload/client'
+import type {
+  SessionState,
+  SessionStateRequest,
+} from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   WorkspaceDirectoryEntry,
@@ -45,6 +50,7 @@ export interface DirectorySlot {
 }
 
 export interface ClientContext {
+  fileUpload: Pick<FileUploadService, 'upload'>
   layout: { selectPanel(id: string): void }
   workspaces: {
     list: { getSnapshot(): { items: readonly Workspace[] } }
@@ -60,6 +66,9 @@ export interface ClientContext {
     register(options: Record<string, unknown>, component: unknown): unknown
   }
   remote: {
+    session: {
+      state(request: SessionStateRequest): Reply<SessionState>
+    }
     commands: {
       execute(
         id: string,
@@ -102,7 +111,14 @@ export interface ClientContext {
     binding(id: string):
       | {
           eventSource: EventSource
-          session: Pick<ISession, 'beginSubmission' | 'prompt' | 'cancel'>
+          session: Pick<
+            ISession,
+            | 'sessionId'
+            | 'beginSubmission'
+            | 'prompt'
+            | 'cancel'
+            | 'updateQueue'
+          >
         }
       | undefined
   }

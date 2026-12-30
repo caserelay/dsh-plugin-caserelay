@@ -42,10 +42,16 @@ export function ProjectNavigation({
           label: stageLabels.regression,
           action: () => navigate(paths.regression),
         },
+        { id: 'case-rules', type: 'separator' as const },
+        {
+          id: paths.rules,
+          label: '业务规则',
+          action: () => navigate(paths.rules),
+        },
         { id: 'case-actions', type: 'separator' as const },
         {
           id: paths.generate,
-          label: '生成用例',
+          label: '生成用例 (AI)',
           action: () => navigate(paths.generate),
         },
         {
@@ -90,7 +96,7 @@ export function ProjectNavigation({
         },
         {
           id: paths.check,
-          label: '连接检查',
+          label: '依赖检查',
           action: () => navigate(paths.check),
         },
       ],

@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises'
+import {
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  mkdir,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { readMarkdownReport, frontmatter } from '@/shared/markdown-report'
+import { hubBatchId } from '@/shared/reports'
 import { saveReport } from '@/host/reports'
 import {
   outcomeLabel,
@@ -227,16 +236,36 @@ test('报告校验任务路径、步骤与通过证据', () => {
 test('缺图可以补齐，重复回执不覆盖已确认结果', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'caserelay-reports-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const file = join(root, reportFolder, report.id + '.json')
-  await saveReport(root, { ...report, status: 'unknown', available: [] })
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).status, 'unknown')
-  await saveReport(root, { ...report, config: { private: true } })
-  await saveReport(root, { ...report, status: 'failed' })
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), report)
-  await assert.rejects(
-    saveReport(root, { ...report, started: report.started + 1 }),
-    /冲突/,
+  const one = { ...report, total: 1 }
+  await mkdir(join(root, 'config/env'), { recursive: true })
+  await writeFile(
+    join(root, 'config/env/default.json'),
+    JSON.stringify({ site: 'demo' }),
   )
+  const rel =
+    'ft/' +
+    report.path.slice(0, -3) +
+    '_' +
+    hubBatchId(report.started, report.batch) +
+    '.md'
+  const file = join(root, reportFolder, rel)
+  await saveReport(root, { ...one, status: 'unknown', available: [] })
+  assert.equal(frontmatter(await readFile(file, 'utf8')).status, 'UNKNOWN')
+  const dir = join(root, '.caserelay/checks', one.id)
+  await mkdir(dir, { recursive: true })
+  await writeFile(
+    join(dir, '1.png'),
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+  )
+  await saveReport(root, { ...one, config: { private: true } })
+  await saveReport(root, { ...one, status: 'failed' })
+  const source = await readFile(file, 'utf8')
+  const saved = readMarkdownReport(rel, source)
+  assert.equal(saved.title, one.title)
+  assert.ok('status' in saved && saved.status === 'passed')
+  assert.doesNotMatch(source, /private|requestId|sessionId/)
+  assert.equal(frontmatter(source).singleCase, true)
+  await assert.rejects(saveReport(root, { ...one, id: randomUUID() }), /冲突/)
 })
 
 test('报告目录拒绝符号链接', async (t) => {

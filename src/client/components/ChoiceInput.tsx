@@ -7,11 +7,13 @@ import {
   Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useId, useRef, useState } from 'react'
+import { FieldLabel } from '@/client/components/FieldHelp'
 import { appendTags } from '@/client/utils/caseTags'
 import type { ChoiceInputProps } from '@/types/ui/cases'
 
 export function ChoiceInput({
   label,
+  help,
   placeholder,
   options,
   value,
@@ -79,7 +81,11 @@ export function ChoiceInput({
 
   return (
     <div className="choice-field">
-      <label htmlFor={id}>{label}</label>
+      {help ? (
+        <FieldLabel htmlFor={id} heading={label} description={help} />
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       <Menu
         className={tags ? 'choice-picker choice-tags' : 'choice-picker'}
         listClassName="caserelay-field-menu"

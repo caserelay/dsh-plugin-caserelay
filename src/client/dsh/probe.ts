@@ -87,12 +87,13 @@ export async function readScreenshot(
   sessionId: string,
   id: string,
   step?: number,
+  asset?: string,
 ) {
   if (step !== undefined && (!Number.isSafeInteger(step) || step < 1))
     throw new Error('无效步骤。')
-  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
+  if (!asset && !/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
   const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
-  const path = evidencePath(id, step)
+  const path = asset ? 'docs/reports/env/' + asset : evidencePath(id, step)
   const reply = await ctx.remote.workspaceFiles.readBytes(
     sessionId,
     workspaceLocation(root, path),
@@ -100,13 +101,16 @@ export async function readScreenshot(
   )
   if (!reply.ok) throw new Error('未能读取本次截图，请确认 Agent 已保存文件。')
   const { data, eof, absolutePath } = reply.value
+  const jpeg = asset && /\.jpe?g$/i.test(asset)
   if (
     !root ||
     !insideWorkspace(root, absolutePath, path) ||
     !eof ||
     data.length > 5 * 1024 * 1024 ||
-    ![137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => data[i] === byte)
+    !(jpeg ? [255, 216, 255] : [137, 80, 78, 71, 13, 10, 26, 10]).every(
+      (byte, i) => data[i] === byte,
+    )
   )
     throw new Error('截图路径或 PNG 文件无效。')
-  return new Blob([data], { type: 'image/png' })
+  return new Blob([data], { type: jpeg ? 'image/jpeg' : 'image/png' })
 }

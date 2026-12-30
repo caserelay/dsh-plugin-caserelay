@@ -40,7 +40,23 @@ export interface ToolExecution {
 
 export type CommandInvocation = {
   rawInput: string
-  agent: { session: { header: { cwd?: string } } }
+  agent: {
+    session: { header: { cwd?: string } }
+    ctx?: {
+      get(key: 'skills'):
+        | {
+            get(
+              name: string,
+              options: {
+                scope: CommandInvocation['agent']
+                cwd: string
+                signal: AbortSignal
+              },
+            ): Promise<{ invocation: { modelInvocable: boolean } } | undefined>
+          }
+        | undefined
+    }
+  }
 }
 
 export type CommandResult = { kind: 'success' | 'error'; text: string }

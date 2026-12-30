@@ -5,6 +5,11 @@ import {
   parseProposal,
   ticket,
 } from '@/client/dsh/generation'
+import {
+  materialJira,
+  prepareFile,
+  readMaterial,
+} from '@/client/pages/GeneratePage/material'
 import { readToolTurn } from '@/client/dsh/toolTurn'
 import { draftTool } from '@/host/draftTool'
 import { resultTool } from '@/host/resultTool'
@@ -58,6 +63,10 @@ test('only accept Jira IDs and issue URLs without credentials; omit link paramet
     '../DEMO-123',
     'https://foo:pass@host/browse/DEMO-123',
     'file:///browse/DEMO-123',
+    'https:/jira.example.org/browse/DEMO-123',
+    'https:jira.example.org/browse/DEMO-123',
+    'https://jira.example.org/browse/',
+    'https://jira.example.org/browse/DEMO-',
     'https://host/browse/DEMO-123/test',
   ])
     assert.equal(ticket(bad), undefined)
@@ -67,12 +76,144 @@ test('only accept Jira IDs and issue URLs without credentials; omit link paramet
   assert.match(prompt, /不查询外部来源/)
   assert.match(prompt, /CASE-0001.md/)
   assert.doesNotMatch(prompt, /custom: keep|secret=/)
-  assert.match(generationPrompt(id, issue, '需求正文', [], true), /ego-browser/)
-  assert.match(
-    generationPrompt(id, ticket('DEMO-123')!, '', []),
-    /已授权的 Jira/,
+  assert.doesNotMatch(prompt, /ego-browser|jira\.example\.org/)
+  for (const [body, checked] of [
+    ['需求正文', true],
+    ['', false],
+  ] as const) {
+    const linked = generationPrompt(id, issue, body, [], checked)
+    assert.match(linked, /ego-browser/)
+    assert.ok(linked.includes(issue.url))
+    assert.doesNotMatch(linked, /secret=|#comment/)
+  }
+})
+
+test('Jira 编号仅用于归档，只有编号时阻止生成，残留的勾选状态不能触发查询', () => {
+  const issue = ticket('DEMO-1234')!
+  for (const folder of ['jira/DEMO-1234', 'regression/tasks/edit']) {
+    for (const checked of [true, false]) {
+      assert.throws(
+        () => generationPrompt(id, issue, '  ', [], checked, folder),
+        /补充正文/,
+      )
+      const local = generationPrompt(id, issue, '编辑待办', [], checked, folder)
+      assert.match(local, /不查询外部来源/)
+      assert.doesNotMatch(local, /ego-browser|Jira 集成|"url"|"jira":/)
+      assert.ok(local.includes(folder))
+    }
+  }
+})
+test('开发提交的 Markdown 测试清单可直接作为验收和稳定回归的草稿输入', async () => {
+  const text =
+    '# 修改待办\nJira: DEMO-1234\n\n- [ ] 编辑后按 Escape，保留原标题。\n- [ ] 长度上限待确认。'
+  const file = new File(['\uFEFF' + text], 'review.MD')
+  const body = await readMaterial(file)
+  assert.equal(body, text)
+  const key = materialJira([await prepareFile(file)])!
+  assert.equal(key, 'DEMO-1234')
+  const prompt = generationPrompt(id, ticket(key)!, body, [original])
+  assert.match(prompt, /Markdown 测试清单/)
+  assert.match(prompt, /不查询外部来源/)
+  assert.match(prompt, /不读取源码/)
+  assert.match(prompt, /缺少依据的预期列入 questions/)
+  assert.doesNotMatch(prompt, /review\.MD|ego-browser/)
+  const data = JSON.parse(prompt.split('\n需求数据\n')[1])
+  assert.equal(data.requirement, text)
+  assert.equal(data.folder, 'jira/DEMO-1234')
+  assert.equal(data.existing[0].file, 'CASE-0001.md')
+  const reg = generationPrompt(
+    id,
+    { key: '', url: '' },
+    body,
+    [],
+    false,
+    'regression/tasks/edit',
+  )
+  assert.match(reg, /稳定回归/)
+  assert.match(reg, /不查询外部来源/)
+  assert.equal(
+    generationPrompt(id, ticket(key)!, body, [original], true),
+    prompt,
+  )
+  assert.throws(
+    () => generationPrompt(id, ticket(key)!, '测'.repeat(60000), []),
+    /60,000/,
   )
 })
+
+test('多份附件只预填唯一的 Jira 编号，忽略清单中的普通链接', async () => {
+  const prepare = (s: string) => prepareFile(new File([s], 'test.md'))
+  const a = await prepare('Jira 编号：demo-1234\r\n关联 DEMO-1')
+  const b = await prepare('---\njiraId: DEMO-1234\n---')
+  const other = await prepare('Jira: DEMO-2')
+  const none = await prepare('参考 DEMO-1 和 https://example.org/browse/DEMO-2')
+  assert.equal(materialJira([a, b, none]), 'DEMO-1234')
+  assert.equal(materialJira([none]), undefined)
+  assert.equal(materialJira([a, other]), undefined)
+  assert.equal(
+    materialJira([await prepare('Jira: DEMO-1\nJira: DEMO-2')]),
+    undefined,
+  )
+  assert.equal(materialJira([await prepare('Jira: ../DEMO-1')]), undefined)
+})
+
+test('附件可独立生成两种草稿，不拼接正文，读取 Jira 仍需明确授权', () => {
+  const files = [
+    new File(['x'.repeat(70000)], 'private.md'),
+    new File(['私有清单'], 'notes.txt'),
+  ]
+  const issue = ticket('https://jira.example.org/browse/DEMO-1234')!
+  for (const text of ['', '请覆盖取消编辑']) {
+    const input = { text, files }
+    const prompt = generationPrompt(id, issue, input, [original])
+    assert.match(prompt, /2 个附件/)
+    assert.match(prompt, /逐个完整读取/)
+    assert.match(prompt, /附件缺失/)
+    assert.doesNotMatch(
+      prompt,
+      /private\.md|私有清单|ego-browser|jira\.example\.org/,
+    )
+    const data = JSON.parse(prompt.split('\n需求数据\n')[1])
+    assert.equal(data.requirement, text)
+    assert.equal(data.existing.length, 1)
+    assert.match(generationPrompt(id, issue, input, [], true), /ego-browser/)
+    assert.doesNotMatch(
+      generationPrompt(id, ticket(issue.key)!, input, [], true),
+      /ego-browser/,
+    )
+    assert.match(
+      generationPrompt(
+        id,
+        { key: '', url: '' },
+        input,
+        [],
+        false,
+        'regression/tasks/edit',
+      ),
+      /稳定回归/,
+    )
+  }
+})
+
+test('附件支持 Markdown 和 TXT，拒绝空文件、二进制、非 UTF-8 以及超过限制的文件', async () => {
+  for (const ext of ['md', 'markdown', 'txt'])
+    assert.equal(await readMaterial(new File(['中文'], 'test.' + ext)), '中文')
+  await assert.rejects(
+    readMaterial(new File(['内容'], 'test.md.exe')),
+    /Markdown/,
+  )
+  await assert.rejects(readMaterial(new File(['\n '], 'test.md')), /为空/)
+  await assert.rejects(readMaterial(new File(['a\0b'], 'test.md')), /无法读取/)
+  await assert.rejects(
+    readMaterial(new File([new Uint8Array([0xff])], 'test.md')),
+    /UTF-8/,
+  )
+  await assert.rejects(
+    readMaterial(new File(['x'.repeat(256 * 1024 + 1)], 'test.md')),
+    /256 KiB/,
+  )
+})
+
 test('editable proposals preserve original identity, custom sections and metadata', () => {
   const result = parseProposal(
     reply([row, { ...row, title: original.title, file: 'CASE-0001.md' }]),

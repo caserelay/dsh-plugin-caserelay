@@ -1,14 +1,27 @@
 import { parseDocument } from 'yaml'
-import { validFolder } from '@/shared/cases'
-import type { BusinessRule } from '@/types/cases'
+import { validRuleKey } from '@/shared/rule-refs'
+import type { BusinessRule, RuleFile, RuleMap } from '@/types/cases'
+
+export function resolveRules(
+  keys: string[],
+  library: RuleFile[],
+): RuleMap | undefined {
+  if (!keys.length) return
+  const rules: RuleMap = {}
+  for (const key of keys) {
+    const file = library.find((r) => r.key === key)
+    if (!file) throw new Error('业务规则不存在或无法读取：' + key)
+    rules[key] = { title: file.title, body: file.body }
+  }
+  return rules
+}
 
 export function ruleFolder(path: string) {
   return path.slice(0, path.lastIndexOf('/'))
 }
 
 export function rulePath(folder: string) {
-  if (typeof folder !== 'string' || !validFolder(folder))
-    throw new Error('业务规则目录无效。')
+  if (!validRuleKey(folder)) throw new Error('业务规则路径无效。')
   return 'docs/rules/' + folder + '.md'
 }
 
@@ -57,4 +70,17 @@ export function serializeRule(rule: BusinessRule, previous: string | null) {
 
 export function sameRule(a?: BusinessRule, b?: BusinessRule) {
   return a?.title === b?.title && a?.body === b?.body
+}
+export function sameRules(a?: RuleMap, b?: RuleMap) {
+  const keys = Object.keys(a ?? {}),
+    other = Object.keys(b ?? {})
+  return (
+    keys.length === other.length &&
+    keys.every((key, i) => key === other[i] && sameRule(a?.[key], b?.[key]))
+  )
+}
+
+export function mergeRules(defaults?: RuleMap, extra?: RuleMap) {
+  if (!extra) return defaults
+  return { ...defaults, ...extra }
 }

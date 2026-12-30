@@ -5,6 +5,7 @@ export const paths = {
   cases: '/cases',
   jira: '/cases/jira',
   regression: '/cases/regression',
+  rules: '/cases/rules',
   generate: '/cases/generate',
   create: '/cases/new',
   detail: '/cases/detail/*',

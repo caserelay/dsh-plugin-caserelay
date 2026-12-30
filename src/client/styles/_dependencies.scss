@@ -1,0 +1,68 @@
+.caserelay-panel {
+  #cr-check-panel {
+    max-width: 800px;
+    margin: 0 auto;
+    > header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      h2 {
+        margin: 0;
+      }
+    }
+  }
+  .dependency-list {
+    margin: 16px 0;
+    border: 1px solid var(--dsw-alias-border-l4);
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.6;
+    > section {
+      padding: 16px;
+      & + section {
+        border-top: 1px solid var(--dsw-alias-border-l4);
+      }
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 13px;
+      }
+    }
+    p {
+      margin: 6px 0 0;
+      color: var(--dsw-alias-label-secondary);
+      opacity: 1;
+    }
+    a {
+      color: var(--dsw-alias-link-primary, #476fe1);
+      margin-inline: 3px;
+    }
+    pre {
+      background: var(--dsw-alias-bg-layer-2);
+      padding: 10px 12px;
+      border-radius: 6px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      user-select: all;
+      font-size: 13px;
+    }
+  }
+}
+
+.caserelay-dependencies[role="dialog"] {
+  width: min(560px, calc(100vw - 32px));
+  max-width: 100%;
+  height: auto;
+  flex: none;
+  .dependency-list {
+    margin: 0;
+  }
+}

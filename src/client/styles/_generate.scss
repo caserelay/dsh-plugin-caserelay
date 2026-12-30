@@ -2,7 +2,12 @@
   max-width: 920px;
   margin-inline: auto;
   > header {
-    margin-bottom: 16px;
+    margin-bottom: 20px;
+    h2 {
+      margin: 0;
+      font-size: clamp(22px, 3cqw, 26px);
+      line-height: 1.4;
+    }
   }
   > section,
   aside,
@@ -30,13 +35,188 @@
     grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
     gap: 16px;
   }
-  form .import-file {
+  .generation-form {
+    --form-line: 1px solid var(--dsw-alias-border-l4);
+    --form-pad: clamp(16px, 2.5cqw, 26px);
+    --form-gap: 22px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--form-gap);
+    padding-top: var(--form-pad);
     margin: 0;
-    display: inline-flex;
-    align-items: center;
+    border: var(--form-line);
+    border-radius: 14px;
     font-size: 14px;
-    input {
-      max-width: 190px;
+
+    > :not(footer) {
+      margin-inline: var(--form-pad);
+    }
+    > [role="tabpanel"],
+    .case-folders {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--form-gap);
+    }
+    .generation-row,
+    .choice-field {
+      display: grid;
+      grid-template-columns: 88px minmax(0, 1fr);
+      align-items: start;
+      gap: 16px;
+      margin-block: 0;
+    }
+    [role="tablist"] {
+      justify-self: start;
+      max-width: 100%;
+    }
+    .field-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 34px;
+      font-weight: 500;
+      label[for] {
+        margin: 0;
+      }
+    }
+    .jira-input {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+    }
+    .generation-source,
+    .generation-toggle,
+    .material-actions,
+    .generation-notice {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .generation-source {
+      flex-wrap: wrap;
+      gap: 4px 12px;
+      margin-top: 6px;
+    }
+    .generation-notice {
+      align-items: start;
+      svg {
+        margin-top: 2px;
+      }
+    }
+    .generation-hint,
+    .generation-notice,
+    footer [role="status"],
+    .material-actions > span {
+      color: var(--dsw-alias-label-secondary);
+      font-size: 13px;
+    }
+    .material-editor {
+      border: var(--form-line);
+      border-radius: var(--dsw-radius-md);
+      background: var(--dsw-alias-bg-layer-1);
+      &:has(textarea:focus-visible) {
+        border-color: var(--case-link);
+      }
+      textarea {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        border: none;
+        background: transparent;
+        outline: none;
+        padding: 12px;
+      }
+      [role="alert"] {
+        margin: 0 12px 10px;
+        font-size: 13px;
+      }
+    }
+    .material-files {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 0;
+      padding: 8px 10px 12px;
+      list-style: none;
+      li {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        max-width: 100%;
+        box-sizing: border-box;
+        padding: 3px 4px 3px 10px;
+        border: var(--form-line);
+        border-radius: var(--dsw-radius-md);
+        background: color-mix(in srgb, var(--case-link) 4%, transparent);
+        font-size: 13px;
+        > svg {
+          flex: none;
+          color: var(--case-link);
+        }
+        > span {
+          max-width: 32ch;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        small {
+          color: var(--dsw-alias-label-secondary);
+          white-space: nowrap;
+          font-size: 12px;
+        }
+        button {
+          flex: none;
+          width: 24px;
+          padding: 0;
+        }
+      }
+    }
+    .material-actions {
+      flex-wrap: wrap;
+      padding: 8px 10px;
+      gap: 8px 12px;
+      border-top: var(--form-line);
+      > span {
+        flex: 1 1 auto;
+        font-size: 12px;
+      }
+    }
+    [role="alert"] {
+      margin-block: 6px 0;
+      opacity: 1;
+    }
+    footer {
+      margin: 0;
+      padding: 16px var(--form-pad);
+      border-top: var(--form-line);
+      justify-content: flex-end;
+      > span {
+        flex: 1 1 330px;
+      }
+      svg {
+        flex-shrink: 0;
+      }
+    }
+    @container (max-width: 620px) {
+      --form-gap: 16px;
+      .generation-row,
+      .choice-field {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 6px;
+      }
+      .field-title {
+        min-height: auto;
+        justify-content: start;
+        gap: 4px;
+      }
+      .material-actions {
+        justify-content: space-between;
+        > span {
+          order: 1;
+          flex-basis: 100%;
+        }
+      }
     }
   }
 }

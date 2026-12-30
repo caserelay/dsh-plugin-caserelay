@@ -81,6 +81,8 @@ export function useProbe(
         ? ':steps:' + (task.batch?.id ?? id) + ':' + (task.batch?.total ?? 1)
         : '')
     try {
+      await session.dependencies.requireReady()
+      if (!mounted.current) return
       await session.send(
         task ? acceptancePrompt(id, task) : probePrompt(id),
         task,

@@ -29,6 +29,7 @@ export async function recordResult(
       const report = {
         id,
         batch: run.batch ?? id,
+        ...(run.retest && { retest: run.retest }),
         total: run.total ?? 1,
         started,
         path: task.path,

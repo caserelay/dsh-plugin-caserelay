@@ -2,18 +2,19 @@ import {
   lstat,
   mkdir,
   readFile,
-  rename,
+  readdir,
   unlink,
   writeFile,
 } from 'node:fs/promises'
-import { randomUUID } from 'node:crypto'
+import { validGroup, validRuleKey } from '@/shared/rule-refs'
+import { check, replace, move, references, withProjectWrite } from './edits'
 import { join } from 'node:path'
 import { readRule, rulePath, serializeRule } from '@/shared/rules'
-import type { BusinessRule } from '@/types/cases'
+import type { SaveRuleRequest } from '@/types/cases'
 
-async function location(root: string, folder: string, create: boolean) {
-  const parts = rulePath(folder).split('/')
-  const name = parts.pop()!
+async function directory(root: string, group: string, create: boolean) {
+  if (!validGroup(group)) throw new Error('业务规则分组无效。')
+  const parts = ['docs', 'rules', group]
   let dir = root
   for (const part of parts) {
     dir = join(dir, part)
@@ -27,7 +28,14 @@ async function location(root: string, folder: string, create: boolean) {
     if (!stat) return
     if (!stat.isDirectory()) throw new Error('业务规则目录不能是符号链接。')
   }
-  return join(dir, name)
+  return dir
+}
+
+async function location(root: string, key: string) {
+  if (!validRuleKey(key)) throw new Error('业务规则路径无效。')
+  const [group, id] = key.split('/')
+  const dir = await directory(root, group, false)
+  return dir && join(dir, id + '.md')
 }
 
 async function current(file: string) {
@@ -39,51 +47,64 @@ async function current(file: string) {
   return readFile(file, 'utf8')
 }
 
-export async function loadRule(root: string, folder: string) {
-  const file = await location(root, folder, false)
+export async function loadRule(root: string, key: string) {
+  const file = await location(root, key)
   const source = file ? await current(file) : null
   return source === null ? undefined : readRule(source)
 }
 
-const writers = new Set<string>()
-export async function saveRule(
-  root: string,
-  input: {
-    folder: string
-    previous: string | null
-    rule: BusinessRule | null
-  },
-) {
-  const { folder, previous, rule } = input
-  const source = rule === null ? null : serializeRule(rule, previous)
-  const file = await location(root, folder, source !== null)
-  if (!file || writers.has(file))
-    throw new Error('业务规则已变化，请重新读取。')
-  writers.add(file)
-  try {
-    if ((await current(file)) !== previous)
+export function saveRule(root: string, input: SaveRuleRequest) {
+  return withProjectWrite(root, async () => {
+    const { key, group, previous, rule } = input
+    if (
+      !validGroup(group) ||
+      (key === undefined
+        ? previous !== null || !rule
+        : !validRuleKey(key) || typeof previous !== 'string')
+    )
+      throw new Error('业务规则路径无效。')
+    const from = key && (await location(root, key))
+    if (key && (!from || (await current(from)) !== previous))
       throw new Error('业务规则已变化，请重新读取后再编辑。')
-    if (source === null) {
-      if (previous !== null) await unlink(file)
-    } else if (previous === null) {
-      await writeFile(file, source, { flag: 'wx' })
-    } else {
-      const temp = file + '.' + randomUUID() + '.tmp'
-      try {
-        await writeFile(temp, source, {
-          flag: 'wx',
-          mode: (await lstat(file)).mode,
-        })
-        if ((await current(file)) !== previous)
-          throw new Error('业务规则已变化，请重新读取。')
-        await rename(temp, file)
-      } finally {
-        await unlink(temp).catch((e) => {
-          if (e.code !== 'ENOENT') throw e
-        })
-      }
+    if (rule === null) {
+      if (!from || !key || previous === null)
+        throw new Error('请选择已有规则。')
+      const edits = await references(root, 'rules', key, '')
+      if (edits.length)
+        throw new Error(
+          '仍有 ' + edits.length + ' 条用例引用此规则，请先解除引用。',
+        )
+      await check(from, previous)
+      await unlink(from)
+      return
     }
-  } finally {
-    writers.delete(file)
-  }
+    const content = serializeRule(rule, previous)
+    if (from && previous !== null && key?.split('/')[0] === group) {
+      await replace(from, previous, content)
+      return key
+    }
+    const dir = (await directory(root, group, true))!
+    let next = 1n
+    for (const file of await readdir(dir)) {
+      if (
+        !file.endsWith('.md') ||
+        !validRuleKey(group + '/' + file.slice(0, -3))
+      )
+        continue
+      const n = BigInt(file.slice(5, -3))
+      if (n >= next) next = n + 1n
+    }
+    const target = group + '/RULE-' + String(next).padStart(4, '0')
+    const to = join(root, rulePath(target))
+    if (from && key && previous !== null)
+      await move(
+        from,
+        to,
+        previous,
+        content,
+        await references(root, 'rules', key, target),
+      )
+    else await writeFile(to, content, { flag: 'wx' })
+    return target
+  })
 }

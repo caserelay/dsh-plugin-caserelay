@@ -27,8 +27,7 @@
   .detail-related,
   .detail-breadcrumb,
   .detail-meta,
-  .detail-folder,
-  .detail-target {
+  .detail-folder {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -70,60 +69,7 @@
     margin-inline-end: 4px;
   }
   .detail-run {
-    background: color-mix(in srgb, var(--case-link) 4%, transparent);
-    border: var(--detail-divider);
-    border-radius: 12px;
-    padding: 12px 18px;
     margin: 24px 0 12px;
-    h2,
-    .batch-tools {
-      display: inline-flex;
-      align-items: center;
-      vertical-align: middle;
-      margin: 4px 24px 4px 0;
-      padding: 0;
-      max-width: 100%;
-    }
-    h2 {
-      font-size: 16px;
-    }
-    b {
-      font-weight: 500;
-      color: var(--dsw-alias-label-secondary);
-    }
-    [role="tabpanel"] {
-      display: inline;
-    }
-    > p {
-      margin: 4px 0;
-    }
-    .detail-target {
-      border-top: var(--detail-divider);
-      padding-top: 12px;
-      margin-top: 12px;
-      code {
-        font-size: 13px;
-        color: var(--dsw-alias-label-primary);
-      }
-    }
-    aside {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: start;
-      gap: 10px;
-      margin: 8px 0 4px;
-      padding: 0;
-      background: none;
-      .case-disclosure {
-        margin: 6px 0 0;
-        min-width: 0;
-      }
-      .check-result {
-        grid-column: 1 / -1;
-        margin: 0;
-        min-width: 0;
-      }
-    }
   }
   .detail-steps,
   .detail-reports {
@@ -244,23 +190,6 @@
     }
     .detail-meta > span:last-child:has(time) {
       margin-inline-start: 0;
-    }
-    .detail-run {
-      padding: 12px;
-      aside {
-        grid-template-columns: minmax(0, 1fr);
-        > button {
-          grid-row: 1;
-        }
-        .case-disclosure {
-          margin: 0;
-        }
-      }
-      h2,
-      .batch-tools {
-        display: flex;
-        margin: 8px 0;
-      }
     }
     .detail-body .detail-note {
       grid-template-columns: minmax(0, 1fr);

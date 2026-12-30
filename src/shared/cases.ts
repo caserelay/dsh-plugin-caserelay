@@ -1,9 +1,10 @@
-import { parseDocument } from 'yaml'
+import { readRuleKeys } from '@/shared/rule-refs'
+import { parseDocument, isSeq, Scalar } from 'yaml'
 import type { CaseFields, CaseItem } from '@/types/cases'
 
 export const jiraPattern = /^[A-Z][A-Z0-9_]*-\d+$/
 export const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-export const caseFile = /^CASE-(?:\d{4}|[1-9]\d{4,})\.md$/
+export const caseFile = /^CASE-(?!0000)(?:\d{4}|[1-9]\d{4,})\.md$/
 export function validFolder(folder: string) {
   const [kind, a, b, ...extra] = folder.split('/')
   if (extra.length || !a) return false
@@ -62,17 +63,25 @@ export function readCase(path: string, source: string): CaseItem {
   )
     throw new Error('平台或适用环境配置有误。')
   return {
-    platforms: [...new Set(platforms)],
+    platforms: platformOptions.filter((v) => platforms.includes(v)),
     environments: environments.map((e) => e.trim()),
     path,
     source,
     body,
     title: field(data.title),
+    rules: readRuleKeys(data.rules),
     summary: field(data.summary),
     category:
       field(data.category) || (kind === 'regression' ? a : 'unclassified'),
-    tags: Array.isArray(data.tags) ? data.tags.map(field).filter(Boolean) : [],
-    jira: kind === 'jira' ? a : field(data.jiraId),
+    tags: Array.isArray(data.tags)
+      ? [...new Set<string>(data.tags.map(field).filter(Boolean))]
+      : [],
+    jira:
+      kind === 'jira'
+        ? a
+        : jiraPattern.test(field(data.jiraId))
+          ? field(data.jiraId)
+          : '',
     relatedCases: Array.isArray(data.relatedCases)
       ? data.relatedCases.map(field).filter(Boolean)
       : [],
@@ -108,7 +117,14 @@ export function serializeCase(
   if (!previous) {
     const map = doc.contents
     if (map && 'flow' in map) map.flow = false
-    doc.set('platforms', fields.platforms ?? ['pc'])
+    doc.set('title', title.trim())
+    if (summary.trim()) doc.set('summary', summary)
+    doc.set(
+      'platforms',
+      platformOptions.filter((p) => (fields.platforms ?? ['pc']).includes(p)),
+    )
+    if (category.trim()) doc.set('category', category.trim())
+    if (tags.length) doc.set('tags', [...new Set(tags.map((t) => t.trim()))])
   }
   if (copyOf) {
     doc.set('relatedCases', [copyOf])
@@ -129,10 +145,11 @@ export function serializeCase(
     JSON.stringify(previous.platforms) !== JSON.stringify(fields.platforms)
   )
     doc.set('platforms', fields.platforms)
-  for (const key of ['title', 'category', 'summary', 'tags'] as const) {
-    if (JSON.stringify(previous?.[key]) !== JSON.stringify(fields[key]))
-      doc.set(key, fields[key])
-  }
+  if (previous)
+    for (const key of ['title', 'summary', 'category', 'tags'] as const) {
+      if (JSON.stringify(previous?.[key]) !== JSON.stringify(fields[key]))
+        doc.set(key, fields[key])
+    }
   if (fields.jiraId !== undefined) {
     const key = fields.jiraId
     if (typeof key !== 'string' || (key && !jiraPattern.test(key)))
@@ -144,17 +161,36 @@ export function serializeCase(
       doc.delete('jiraNote')
     }
   }
+  if (fields.rules !== undefined) {
+    const keys = readRuleKeys(fields.rules)
+    if (keys.length) doc.set('rules', keys)
+    else doc.delete('rules')
+  }
+  for (const key of ['platforms', 'tags', 'rules', 'relatedCases']) {
+    const value = doc.get(key)
+    const node = Array.isArray(value) ? doc.createNode(value) : value
+    if (isSeq(node)) {
+      node.flow = true
+      if (node !== value) doc.set(key, node)
+    }
+  }
+  if (!previous) {
+    const date = new Scalar(doc.get('createdAt'))
+    date.type = Scalar.QUOTE_SINGLE
+    doc.set('createdAt', date)
+  }
   const eol = source?.includes('\r\n') ? '\r\n' : '\n'
-  const header = ('---\n' + doc.toString({ lineWidth: 0 }) + '---\n').replace(
-    /\r?\n/g,
-    eol,
-  )
+  const header = (
+    '---\n' +
+    doc.toString({ lineWidth: 0, flowCollectionPadding: false }) +
+    '---\n'
+  ).replace(/\r?\n/g, eol)
   const output =
     header +
     (previous &&
     body.replaceAll('\r\n', '\n') === previous.body.replaceAll('\r\n', '\n')
       ? previous.body
-      : body.replace(/\r?\n/g, eol))
+      : (previous ? body : '\n' + body.trim() + '\n').replace(/\r?\n/g, eol))
   readCase(path, output)
   return output
 }
@@ -163,15 +199,16 @@ export function redirectReference(
   source: string,
   oldKey: string,
   newKey: string,
+  field: 'relatedCases' | 'rules' = 'relatedCases',
 ) {
   const { doc, body } = split(source)
-  const refs = doc.get('relatedCases')
+  const refs = doc.get(field)
   if (refs == null) return source
-  const keys = doc.toJS({ maxAliasCount: 20 }).relatedCases
+  const keys = doc.toJS({ maxAliasCount: 20 })[field]
   if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string'))
-    throw new Error('关联用例格式有误。')
+    throw new Error(field + ' 格式有误。')
   if (!keys.includes(oldKey)) return source
-  doc.set('relatedCases', [
+  doc.set(field, [
     ...new Set(keys.map((key) => (key === oldKey ? newKey : key))),
   ])
   const header = '---\n' + doc.toString({ lineWidth: 0 }) + '---\n'

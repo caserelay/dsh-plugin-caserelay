@@ -32,19 +32,29 @@ export function CaseListItem({
     <article className="case-row" data-checked={checked}>
       <Checkbox
         className="case-pick"
-        label={grouped ? '选择 ' + item.title : stageLabels[stage]}
+        label={'选择 ' + item.title}
         title={'选择 ' + item.path}
         checked={checked}
         onChange={onCheck}
       />
       <div className="case-heading">
+        {!grouped && (
+          <Tag tone={stage === 'jira' ? 'info' : 'success'}>
+            {stageLabels[stage]}
+          </Tag>
+        )}
         <h2>
-          <button type="button" onClick={onOpen}>
+          <button type="button" onClick={onOpen} title="查看用例详情">
             {item.title}
           </button>
         </h2>
         <CaseReferences item={item} showJira={!grouped || stage !== 'jira'} />
       </div>
+      {item.summary && (
+        <p className="case-description" title={item.summary}>
+          {item.summary}
+        </p>
+      )}
       <div className="case-meta">
         {tags.length > 0 && (
           <div className="case-tags">
@@ -85,10 +95,11 @@ export function CaseListItem({
           {item.category}
         </button>
       </div>
-      {item.summary && <p className="case-description">{item.summary}</p>}
       <div className="case-actions">
         {!grouped && (
           <Button
+            className="case-view"
+            size="sm"
             variant="outline"
             aria-label={'查看用例 ' + item.path}
             onClick={onOpen}
@@ -97,7 +108,7 @@ export function CaseListItem({
           </Button>
         )}
         <Button
-          size={grouped ? 'sm' : undefined}
+          size="sm"
           icon={<IconEditOutlineRegular />}
           aria-label={'编辑 ' + item.path}
           onClick={onEdit}

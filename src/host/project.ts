@@ -1,3 +1,4 @@
+import { checkDependencies } from '@/host/dependencies'
 import { saveJob } from '@/host/jobs'
 import { saveReport } from '@/host/reports'
 import { prepareDemo } from '@/host/demo'
@@ -48,6 +49,9 @@ async function initialize(root: string, site: string, baseURL: string) {
       join(temp, 'development.json'),
       JSON.stringify({ baseURL }, null, 2) + '\n',
     )
+    const ignore = join(root, '.gitignore')
+    if (!(await exists(ignore, false)))
+      await writeFile(ignore, '/.caserelay/\n', { flag: 'wx' })
     await rename(temp, join(config, 'env'))
   } finally {
     await rm(temp, { recursive: true, force: true })
@@ -61,6 +65,11 @@ export async function projectCommand({
   try {
     const cwd = agent.session.header.cwd
     if (!cwd) throw new Error('请先在本地工作区打开会话。')
+    if (rawInput.trim() === 'dependencies')
+      return {
+        kind: 'success',
+        text: JSON.stringify(await checkDependencies(agent, cwd)),
+      }
     const root = await realpath(cwd)
     if (rawInput.trim() === 'demo')
       return { kind: 'success', text: await prepareDemo(root) }

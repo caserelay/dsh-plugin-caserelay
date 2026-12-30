@@ -1,5 +1,5 @@
 import { Disclosure } from '@/client/components/Disclosure'
-import { acceptancePrompt } from '@/client/dsh/acceptance'
+import { PromptPreview } from './PromptPreview'
 import type { ExecutionPromptProps } from '@/types/ui/execution'
 
 export function ExecutionPrompt({
@@ -13,7 +13,10 @@ export function ExecutionPrompt({
   return (
     <>
       <label className="extra-prompt">
-        <span>追加提示词（选填）{batch && ' · 本批次所有用例共用'}</span>
+        <span>
+          追加提示词
+          {batch && <small>本批次所有用例共用</small>}
+        </span>
         <textarea
           rows={2}
           disabled={disabled}
@@ -27,12 +30,7 @@ export function ExecutionPrompt({
         disabled={!task}
       >
         {task && (
-          <p className="task-text">
-            {acceptancePrompt(runId ?? '本次任务编号', {
-              ...task,
-              extraPrompt: value,
-            })}
-          </p>
+          <PromptPreview task={{ ...task, extraPrompt: value }} runId={runId} />
         )}
       </Disclosure>
     </>

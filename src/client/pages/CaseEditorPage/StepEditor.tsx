@@ -3,11 +3,10 @@ import {
   IconChevronDownOutlineRegular,
   IconChevronUpOutlineRegular,
   IconPlusOutlineRegular,
-  IconQuestionOutlineRegular,
   IconTrashOutlineRegular,
-  Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useId, useLayoutEffect, useRef } from 'react'
+import { FieldHelp } from '@/client/components/FieldHelp'
 import type { Step } from '@/types/cases'
 import type { StepEditorProps } from '@/types/ui/cases'
 
@@ -33,22 +32,6 @@ const descriptions: Record<string, string> = {
     '写明取证后如何还原本次变更并复核，失败或阻塞时也要清理。\n例如，只删除本次新增的待办，刷新确认没有残留，再关闭会话。',
   待确认事项:
     '列出仍需确认的规则或缺少的资料。\n例如，标题最多允许输入多少个字符？',
-}
-
-function FieldHelp({ heading }: { heading: string }) {
-  const description = descriptions[heading]
-  if (typeof description !== 'string') return null
-  return (
-    <Tooltip label={description} side="top" maxWidth={300} portal openOnClick>
-      <button
-        type="button"
-        className="editor-help"
-        aria-label={heading + '填写说明'}
-      >
-        <IconQuestionOutlineRegular size={16} />
-      </button>
-    </Tooltip>
-  )
 }
 
 export function StepEditor({ outline, update }: StepEditorProps) {
@@ -99,11 +82,14 @@ export function StepEditor({ outline, update }: StepEditorProps) {
             <div key={heading}>
               <div className="editor-field-title">
                 <label htmlFor={fieldId}>{heading}</label>
-                <FieldHelp heading={heading} />
+                <FieldHelp
+                  heading={heading}
+                  description={descriptions[heading]}
+                />
               </div>
               <textarea
                 id={fieldId}
-                rows={heading === '测试目标' ? 1 : 2}
+                rows={1}
                 placeholder={hints[heading]}
                 value={content.replace(/\r?\n\r?\n$/, '').replace(/^\r?\n/, '')}
                 onChange={(e) =>
@@ -130,7 +116,10 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                 <h3>
                   操作步骤与预期结果<i aria-hidden="true">*</i>
                 </h3>
-                <FieldHelp heading="操作步骤与预期结果" />
+                <FieldHelp
+                  heading="操作步骤与预期结果"
+                  description={descriptions.操作步骤与预期结果}
+                />
               </div>
               <span>共 {steps.length} 步</span>
             </header>

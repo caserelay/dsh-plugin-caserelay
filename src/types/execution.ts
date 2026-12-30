@@ -1,12 +1,14 @@
+import type { dependencyStore } from '@/client/dsh/dependencies'
 import type { jobStore } from '@/client/dsh/jobs'
-import type { BusinessRule } from '@/types/cases'
+import type { RuleMap } from '@/types/cases'
 import type { Dispatch } from '@/types/jobs'
 import type { reportStore } from '@/client/dsh/reports'
 import type { EventSource } from '@/types/dsh/events'
 import type { Environment } from '@/types/project'
 
 export interface Acceptance {
-  rule?: BusinessRule
+  rules?: RuleMap
+  ruleKeys?: string[]
   version?: string
   path: string
   environment: Environment
@@ -56,9 +58,18 @@ export interface StepResult {
   actual: string
 }
 
+export interface SessionMessage {
+  text: string
+  files: readonly File[]
+}
+
 export interface CheckSession {
+  dependencies: ReturnType<typeof dependencyStore>
+  sharedTargets(
+    folder: string,
+  ): Promise<(task: Acceptance) => Acceptance | undefined>
   jobs: ReturnType<typeof jobStore>
-  cancelRun(run: Dispatch): Promise<boolean>
+  cancelRun(run: Dispatch): Promise<'requested' | 'removed' | 'unconfirmed'>
   reports: ReturnType<typeof reportStore>
   sessionId: string
   events: EventSource
@@ -69,8 +80,9 @@ export interface CheckSession {
     onChange: () => void,
     signal: AbortSignal,
   ): Promise<void>
+  verifyTarget(task: Acceptance): Promise<void>
   send(
-    text: string,
+    message: string | SessionMessage,
     task?: Acceptance,
     onRequest?: (requestId: string) => void | Promise<void>,
   ): Promise<string>

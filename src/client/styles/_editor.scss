@@ -48,9 +48,6 @@
     line-height: 1.55;
     min-height: 38px;
     field-sizing: content;
-    &[rows="2"] {
-      min-height: 62px;
-    }
     &::placeholder {
       color: var(--dsw-alias-label-tertiary);
     }
@@ -153,23 +150,6 @@
     + textarea {
       display: block;
       margin-top: 6px;
-    }
-  }
-  .editor-help {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--editor-muted);
-    cursor: help;
-    &:hover,
-    &:focus-visible {
-      color: var(--case-link);
-      background: var(--editor-tint);
     }
   }
   .editor-steps {

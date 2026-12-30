@@ -1,10 +1,51 @@
 import { caseFile, validFolder } from '@/shared/cases'
-import type { Report } from '@/types/reports'
+import type { Report, RetestLink } from '@/types/reports'
 
-export const reportFolder = '.caserelay/reports'
+export const reportFolder = 'docs/reports/env'
+export const legacyReportFolder = '.caserelay/reports'
+export const batchPattern = /^\d{4}-\d\d-\d\d_\d{6}_[a-f0-9]{8}$/
+export const environmentPattern =
+  /^[\p{L}\p{N}](?:[\p{L}\p{N} ._-]*[\p{L}\p{N}._-])?$/u
+export const archiveBatch = (env: string, batchId: string) =>
+  env + '@' + batchId
+export function isArchiveBatch(id: string) {
+  const [env, batch, ...rest] = id.split('@')
+  return (
+    !rest.length && environmentPattern.test(env) && batchPattern.test(batch)
+  )
+}
+export function hubBatchId(created: number, id: string) {
+  const [date, time] = new Date(created).toISOString().split('T')
+  return (
+    date + '_' + time.slice(0, 8).replaceAll(':', '') + '_' + id.slice(0, 8)
+  )
+}
 export const reportId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+export function validRetest(link: RetestLink, batch: string, id?: string) {
+  return (
+    !!link &&
+    typeof link.batch === 'string' &&
+    (reportId.test(link.batch) || isArchiveBatch(link.batch)) &&
+    [link.original, link.previous].every(
+      (value) => typeof value === 'string' && reportId.test(value),
+    ) &&
+    link.batch !== batch &&
+    link.original !== id &&
+    link.previous !== id
+  )
+}
+
+export function sameRetest(a?: RetestLink, b?: RetestLink) {
+  return (
+    a?.batch === b?.batch &&
+    a?.original === b?.original &&
+    a?.previous === b?.previous
+  )
+}
+
 export const outcomes = {
   passed: '通过',
+  flaky: '重试通过',
   failed: '失败',
   blocked: '阻塞',
   cancelled: '已中断',
@@ -21,7 +62,14 @@ export function summarizeOutcomes(
   rows: readonly { status?: Report['status'] }[],
   stopped = false,
 ) {
-  const counts = { passed: 0, failed: 0, blocked: 0, unknown: 0, cancelled: 0 }
+  const counts = {
+    passed: 0,
+    flaky: 0,
+    failed: 0,
+    blocked: 0,
+    unknown: 0,
+    cancelled: 0,
+  }
   let completed = 0
   for (const { status } of rows) {
     if (!status) continue
@@ -61,6 +109,7 @@ export function parseReport(input: unknown): Report {
     ![r.id, r.batch].every(
       (id) => typeof id === 'string' && reportId.test(id),
     ) ||
+    (r.retest !== undefined && !validRetest(r.retest, r.batch, r.id)) ||
     !Number.isSafeInteger(r.total) ||
     r.total < 1 ||
     !Number.isSafeInteger(r.started) ||
@@ -68,6 +117,7 @@ export function parseReport(input: unknown): Report {
     ![r.path, r.title, r.environment, r.text, r.status].every(
       (v) => typeof v === 'string',
     ) ||
+    !environmentPattern.test(r.environment) ||
     !Object.hasOwn(outcomes, r.status) ||
     !['pc', 'mb'].includes(r.platform)
   )
@@ -122,6 +172,7 @@ export function parseReport(input: unknown): Report {
   return {
     id: r.id,
     batch: r.batch,
+    ...(r.retest && { retest: r.retest }),
     total: r.total,
     started: r.started,
     path: r.path,

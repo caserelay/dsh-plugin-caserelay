@@ -1,3 +1,6 @@
+import { jobTask } from '@/shared/jobs'
+import { matchesRun } from '@/shared/retests'
+import { RuleList } from './RulePicker'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -11,6 +14,7 @@ const pageSize = 5
 
 export function CaseReports({
   reports,
+  jobs,
   session,
   expanded,
   toggle,
@@ -27,6 +31,12 @@ export function CaseReports({
         {reports.slice(0, limit).map((report) => {
           const { id, started, environment, platform } = report
           const open = expanded === id
+          const job = open
+            ? jobs.find((job) => job.id === report.batch)
+            : undefined
+          const task = job?.rows.find((row) =>
+            matchesRun(report, job, row),
+          )?.task
           const Chevron = open
             ? IconChevronUpOutlineRegular
             : IconChevronDownOutlineRegular
@@ -41,13 +51,27 @@ export function CaseReports({
               >
                 <ReportStatus report={report} />
                 <span>
-                  {environment} · {platform === 'pc' ? '电脑端' : '移动端'}
+                  {report.retest && '复测 · '}
+                  {environment} ·{' '}
+                  {platform === 'pc'
+                    ? '电脑端'
+                    : platform === 'mb'
+                      ? '移动端'
+                      : '未指定平台'}
                 </span>
                 <time dateTime={new Date(started).toISOString()}>
                   {new Date(started).toLocaleString('zh-CN')}
                 </time>
                 <Chevron size={16} />
               </button>
+              {open && (
+                <RuleList
+                  rules={
+                    report.snapshots ??
+                    (job && task ? jobTask(job, task).rules : undefined)
+                  }
+                />
+              )}
               {open && <ReportBody report={report} session={session} />}
             </article>
           )

@@ -7,7 +7,8 @@ import { BatchPage } from '@/client/pages/BatchPage'
 import { CaseListPage } from '@/client/pages/CaseListPage'
 import { CaseDetailPage } from '@/client/pages/CaseDetailPage'
 import { CaseEditorPage } from '@/client/pages/CaseEditorPage'
-import { useCases } from '@/client/hooks/useCases'
+import { RulesPage } from '@/client/pages/RulesPage'
+import { useCatalog } from '@/client/hooks/useCases'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { relatedItems } from '@/client/utils/caseTarget'
 import { paths, editRoute, detailRoute } from '@/client/router/routes'
@@ -27,10 +28,7 @@ export function CaseRoutes({
   session,
   scrollToTop,
 }: CaseRoutesProps) {
-  const { folders, items, errors, loading, message, saved } = useCases(
-    store,
-    project,
-  )
+  const { folders, items, errors, loading, message, saved } = useCatalog()
   const options = useMemo(() => caseOptions(items), [items])
   const [resetVersion, resetList] = useState(0)
   const {
@@ -68,6 +66,7 @@ export function CaseRoutes({
       !drafts.some((d) => editRoute(d.item.path, d.copy) === route))
   return (
     <>
+      {page === 'rules' && <RulesPage store={store} />}
       {closed && <Navigate replace to={listPath} />}
       {batch && (
         <BatchPage
@@ -162,10 +161,6 @@ export function CaseRoutes({
 
       <div hidden={page !== listPage}>
         <CaseListPage
-          saveRule={async (item, rule) => {
-            await store.saveRule(item, rule)
-            saved(rule ? '已保存业务规则。' : '已清空业务规则。')
-          }}
           key={listPage}
           stage={listPage === 'cases' ? undefined : listPage}
           items={items}

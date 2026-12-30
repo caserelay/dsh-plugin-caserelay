@@ -1,19 +1,27 @@
+import { RulePicker, useAdditionalRules } from './RulePicker'
+import { mergeRules } from '@/shared/rules'
 import { useState, useSyncExternalStore } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  IconPlayOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { ExecutionPrompt } from '@/client/components/ExecutionPrompt'
-import { TaskResult } from '@/client/components/TaskResult'
 import { LiveSteps } from '@/client/components/StepEvidence'
-import { jobPrompt, jobTask } from '@/shared/jobs'
+import { awaitingStop, jobPending, jobPrompt, jobTask } from '@/shared/jobs'
 import { sameTarget } from '@/client/tasks/queue'
-import { useProjectRouter } from '@/client/router/useProjectRouter'
-import { paths } from '@/client/router/routes'
+import { RunActions } from './RunOptions'
 import type { CaseExecutionProps } from '@/types/jobs'
 
-export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
-  const { navigate } = useProjectRouter()
+export function CaseExecution({
+  session,
+  queue,
+  task: base,
+}: CaseExecutionProps) {
+  const { picker, invalid, extra } = useAdditionalRules()
+  const task = base && { ...base, rules: mergeRules(base.rules, extra) }
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
-  const { jobs, loading, scheduled, reports, error } = useSyncExternalStore(
+  const { jobs, loading, scheduled, error } = useSyncExternalStore(
     queue.subscribe,
     queue.snapshot,
   )
@@ -21,14 +29,12 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
     task &&
     jobs.find(
       (j) =>
-        (j.kind === 'single' ||
-          (j.rows.length === 1 &&
-            (j.state === 'running' || j.state === 'paused'))) &&
+        (j.kind === 'single' || (j.rows.length === 1 && jobPending(j))) &&
         sameTarget(jobTask(j, j.rows[0].task!), task),
     )
   const row = job?.rows[0]
-  const pending = job && (job.state === 'running' || job.state === 'paused')
-  const disabled = !task || busy || loading || !!pending
+  const pending = job && jobPending(job)
+  const disabled = invalid || !task || busy || loading || !!pending
   const preview =
     pending && row?.task
       ? { ...jobTask(job, row.task), batch: { id: job.id, total: 1 } }
@@ -52,7 +58,8 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
     }
   }
   return (
-    <aside>
+    <>
+      {!pending && <RulePicker {...picker} />}
       <ExecutionPrompt
         value={pending ? (jobPrompt(job) ?? '') : draft}
         onChange={setDraft}
@@ -60,20 +67,26 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
         task={preview}
         runId={pending ? row?.run?.id : undefined}
       />
-      <div className="task-controls">
-        <Button variant="primary" disabled={disabled} onClick={start}>
+      <RunActions>
+        <Button
+          variant="primary"
+          icon={<IconPlayOutlineRegular />}
+          disabled={disabled}
+          onClick={start}
+        >
           {pending
-            ? scheduled.includes(job.id)
-              ? '执行中…'
-              : '等待继续'
+            ? awaitingStop(job)
+              ? '终止中…'
+              : scheduled.includes(job.id)
+                ? '执行中…'
+                : '等待继续'
             : job
               ? '重新执行'
               : '执行用例'}
         </Button>
-        <Button onClick={() => navigate(paths.tasks)}>任务中心</Button>
-      </div>
+      </RunActions>
       {error && <p role="alert">{error}</p>}
-      {job?.note && <p>{job.note}</p>}
+      {pending && job.note && <p>{job.note}</p>}
       {task && pending && row?.run && (
         <LiveSteps
           key={row.run.id}
@@ -81,18 +94,9 @@ export function CaseExecution({ session, queue, task }: CaseExecutionProps) {
           task={task}
           id={row.run.id}
           started={row.run.started}
-          label="等待回执"
+          label={awaitingStop(job) ? '等待终止确认' : '等待回执'}
         />
       )}
-      {row?.status && row.run && (
-        <TaskResult
-          key={row.run.id}
-          queue={queue}
-          session={session}
-          row={row}
-          report={reports[row.run.id]}
-        />
-      )}
-    </aside>
+    </>
   )
 }

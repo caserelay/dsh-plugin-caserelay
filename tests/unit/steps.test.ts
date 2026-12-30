@@ -55,3 +55,34 @@ test('scope execution to the ticket and allowed environment without exposing URL
   assert.match(prompt, /省略截图保存说明、文件名、路径和大小/)
   assert.doesNotMatch(prompt, /脱敏|打码/)
 })
+
+test('单条和批量验收仅按需附加业务规则与本次要求', () => {
+  const task = {
+    path: 'jira/QA-2/CASE-0001.md',
+    environment: {
+      name: 'ft',
+      origin: 'https://test.example',
+      baseURL: 'https://test.example',
+    },
+    platform: 'pc',
+    count: 2,
+  }
+  for (const batch of [undefined, { id: 'batch', total: 2 }]) {
+    const prompt = acceptancePrompt('demo', { ...task, batch })
+    assert.doesNotMatch(
+      prompt,
+      /订单|下单|支付|付款|扣款|退款|撤单|空列表|【业务规则】|本次补充要求/,
+    )
+    const rule = { title: '显示精度', body: '结果保留两位小数。' }
+    const extraPrompt = '核对页面刷新后的数值。'
+    const custom = acceptancePrompt('demo', {
+      ...task,
+      batch,
+      rules: { 'demo/RULE-0001': rule },
+      extraPrompt,
+    })
+    assert.ok(custom.startsWith(prompt))
+    assert.ok(custom.includes(rule.body))
+    assert.ok(custom.endsWith(extraPrompt))
+  }
+})

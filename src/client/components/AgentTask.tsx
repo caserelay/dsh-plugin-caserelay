@@ -1,7 +1,7 @@
 import { Screenshot } from '@/client/components/Screenshot'
 import { Disclosure } from '@/client/components/Disclosure'
 import { LiveSteps, StepGallery } from '@/client/components/StepEvidence'
-import { acceptancePrompt } from '@/client/dsh/acceptance'
+import { PromptPreview } from './PromptPreview'
 import {
   Button,
   StateDot,
@@ -55,18 +55,19 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
     <aside>
       {!task && (
         <>
-          <h2>Ego Lite 连接检查</h2>
+          <h2>浏览器实测（可选）</h2>
           <p>
-            在当前会话中让 Agent 访问 TodoMVC 演示站，核对输入框占位文字并截图。
+            在当前会话中让 Agent 通过 Ego Lite 访问 TodoMVC
+            演示站，核对输入框占位文字并截图。
           </p>
         </>
       )}
       <Disclosure title="查看发送内容">
-        <p className="task-text">
-          {task
-            ? acceptancePrompt(run?.id || '本次任务编号', task)
-            : probePrompt(run?.id || '本次任务编号')}
-        </p>
+        {task ? (
+          <PromptPreview task={task} runId={run?.id} />
+        ) : (
+          <p className="task-text">{probePrompt(run?.id || '本次任务编号')}</p>
+        )}
       </Disclosure>
       <Button
         variant={task ? 'primary' : 'outline'}
@@ -82,8 +83,8 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
           : pending
             ? '检查中…'
             : result
-              ? '重新检查'
-              : '开始检查'}
+              ? '重新实测'
+              : '开始实测'}
       </Button>
       {result && (
         <section className="check-result" aria-live="polite">

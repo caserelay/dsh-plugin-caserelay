@@ -46,7 +46,9 @@ export function parseReceipt(input: unknown, count?: number): Receipt {
     if (steps.length !== limit)
       throw new Error('全部通过时必须提交全部 ' + limit + ' 步。')
     if (count === undefined && steps[0].actual !== placeholder)
-      throw new Error('连接检查请提交输入框实际占位文字，不一致时应标记 FAIL。')
+      throw new Error(
+        '浏览器实测请提交输入框实际占位文字，不一致时应标记 FAIL。',
+      )
   }
   return {
     runId: value.runId,

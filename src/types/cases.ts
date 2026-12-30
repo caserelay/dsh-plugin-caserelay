@@ -7,6 +7,7 @@ export interface CaseTarget {
 }
 
 export interface CaseFields {
+  rules?: string[]
   jiraId?: string
   platforms?: string[]
   title: string
@@ -29,9 +30,20 @@ export interface BusinessRule {
   body: string
 }
 
+export type RuleMap = Record<string, BusinessRule>
+export interface RuleFile extends BusinessRule {
+  key: string
+  source: string
+}
+export interface SaveRuleRequest {
+  group: string
+  key?: string
+  previous: string | null
+  rule: BusinessRule | null
+}
+
 export interface CaseItem extends CaseFields {
-  rule?: BusinessRule
-  ruleSource?: string
+  resolvedRules?: RuleMap
   ruleError?: string
   createdAt?: string
   lastUpdated?: number

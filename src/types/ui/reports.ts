@@ -1,8 +1,11 @@
-import type { Ref } from 'react'
+import type { Job } from '@/types/jobs'
+import type { TaskQueue } from '@/client/tasks/queue'
+import type { RetestIndex } from '@/shared/retests'
 import type { CheckSession } from '@/types/execution'
 import type { Report } from '@/types/reports'
 
 export interface ReportsPageProps {
+  queue: TaskQueue
   session: CheckSession
   exceptions: boolean
   scrollToTop: () => void
@@ -21,12 +24,20 @@ export interface ReportBodyProps {
   session: CheckSession
 }
 
-export interface ReportRowProps extends ReportBodyProps {
-  titleRef?: Ref<HTMLButtonElement>
-  openCase: () => void
+export interface ReportGroupProps extends Omit<
+  ReportsPageProps,
+  'scrollToTop'
+> {
+  index: RetestIndex
+  rows: Report[]
+  visible: Report[]
+  targetId?: string
+  expand?: boolean
+  jump: (id: string) => void
 }
 
 export interface CaseReportsProps {
+  jobs: Job[]
   reports: Report[]
   session: CheckSession
   expanded?: string

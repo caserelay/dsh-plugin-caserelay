@@ -1,30 +1,32 @@
 import {
+  awaitingStop,
   currentRow,
+  jobPending,
   jobPrompt,
   jobTask,
   parseJob,
+  rerunRow,
   runnable,
 } from '@/shared/jobs'
-import { ruleFolder, sameRule } from '@/shared/rules'
+import { DependencyError } from '@/client/dsh/dependencies'
+import { isArchiveBatch } from '@/shared/reports'
+import { sameRule } from '@/shared/rules'
+import type { RuleMap } from '@/types/cases'
+import {
+  indexRetests,
+  matchesRun,
+  retestPlan,
+  sameTarget,
+} from '@/shared/retests'
 import { observeToolResults } from '@/client/dsh/toolTurn'
 import { readRun, receiptResult } from '@/client/dsh/probe'
 import { recordResult } from '@/client/dsh/record'
 import { acceptancePrompt } from '@/client/dsh/acceptance'
-import type { CheckSession, Acceptance } from '@/types/execution'
+import type { CheckSession } from '@/types/execution'
 import type { Job, JobRow, QueueSnapshot } from '@/types/jobs'
 import type { Report } from '@/types/reports'
 
-export function sameTarget(a: Acceptance, b: Acceptance) {
-  return (
-    a.path === b.path &&
-    sameRule(a.rule, b.rule) &&
-    a.version === b.version &&
-    a.platform === b.platform &&
-    a.environment.name === b.environment.name &&
-    a.environment.origin === b.environment.origin &&
-    a.environment.version === b.environment.version
-  )
-}
+export { sameTarget }
 
 export function planJob(
   title: string,
@@ -34,20 +36,26 @@ export function planJob(
 ): Job {
   const seen = new Set<string>()
   const plan: JobRow[] = []
-  // 同一目录只保存一份规则，恢复时无需再次读取工作区。
+  // 同一路径只保存一份规则，恢复时无需再次读取工作区。
   const rules: NonNullable<Job['rules']> = {}
-  for (const { path, title, task, reason } of rows) {
+  for (const { path, title, task, reason, retest } of rows) {
     if (seen.has(path)) continue
     seen.add(path)
-    if (task?.rule) rules[ruleFolder(path)] = task.rule
+    for (const [key, rule] of Object.entries(task?.rules ?? {})) {
+      if (rules[key] && !sameRule(rules[key], rule))
+        throw new Error('同一业务规则存在不同版本，请刷新项目。')
+      rules[key] = rule
+    }
     // Keep only the origin, never copy query strings or workspace configuration.
     plan.push({
       path,
       title,
       reason,
+      ...(retest && { retest }),
       task: task && {
         ...task,
-        rule: undefined,
+        rules: undefined,
+        ruleKeys: Object.keys(task.rules ?? {}),
         environment: {
           name: task.environment.name,
           version: task.environment.version,
@@ -100,13 +108,18 @@ export class TaskQueue {
     this.state = { ...this.state, ...patch }
     this.listeners.forEach((f) => f())
   }
-  private enqueue<T>(action: () => Promise<T>) {
+  private enqueue<T>(
+    action: () => Promise<T>,
+    onError?: (error: unknown) => void,
+  ) {
     const next = this.serial.then(action)
     this.serial = next.then(
       () => {},
-      (e) => {
-        this.update({ error: message(e), loading: false, scheduled: [] })
-      },
+      onError ??
+        ((e) => {
+          if (e instanceof DependencyError) this.update({ error: message(e) })
+          else this.update({ error: message(e), loading: false, scheduled: [] })
+        }),
     )
     return next
   }
@@ -117,10 +130,7 @@ export class TaskQueue {
       this.tick()
     })
     const timer = setInterval(() => {
-      if (
-        this.state.jobs.some((j) => currentRow(j)?.run && j.state !== 'stopped')
-      )
-        this.tick(true)
+      if (this.state.jobs.some((j) => currentRow(j)?.run)) this.tick(true)
     }, 5000)
     return () => {
       this.connected = false
@@ -131,10 +141,8 @@ export class TaskQueue {
   reload = () =>
     this.enqueue(async () => {
       this.update({ loading: true, error: '' })
-      const [{ jobs, errors }, history] = await Promise.all([
-        this.session.jobs.load(),
-        this.session.reports.load(),
-      ])
+      const { jobs, errors } = await this.session.jobs.load()
+      const history = await this.session.reports.load(jobs)
       const reports = Object.fromEntries(history.reports.map((r) => [r.id, r]))
       const scheduled = this.state.scheduled.filter((id) =>
         jobs.some((j) => j.id === id && j.state === 'running'),
@@ -173,7 +181,8 @@ export class TaskQueue {
       const targets = runnable(job)
       const duplicate = this.state.jobs.find(
         (j) =>
-          !['stopped', 'finished'].includes(j.state) &&
+          !j.rows[0].retest &&
+          jobPending(j) &&
           jobPrompt(j) === jobPrompt(job) &&
           runnable(j).length === targets.length &&
           runnable(j).every((r, i) =>
@@ -181,20 +190,118 @@ export class TaskQueue {
           ),
       )
       if (duplicate) return duplicate.id
-      await this.session.jobs.save(job)
-      this.update({
-        jobs: [job, ...this.state.jobs],
-        scheduled: [...this.state.scheduled, job.id],
-        error: '',
-      })
-      this.tick()
-      return job.id
+      return this.schedule(job)
     })
+
+  retest = (
+    ids: string[],
+    extraPrompt?: string,
+    current?: Map<string, RuleMap | undefined>,
+  ) =>
+    this.enqueue(
+      async () => {
+        if (!this.connected || this.state.loading)
+          throw new Error('请等待任务加载完成。')
+        const { jobs, reports } = this.state
+        const { source, rows } = retestPlan(indexRetests(jobs, reports), ids)
+        if (isArchiveBatch(source.id)) {
+          // 同事的工作区版本号不能复用，重新读取本机用例、平台和环境再核对。
+          const folders = new Map<
+            string,
+            Awaited<ReturnType<CheckSession['sharedTargets']>>
+          >()
+          for (const row of rows) {
+            const folder = row.path.slice(0, row.path.lastIndexOf('/'))
+            const resolve =
+              folders.get(folder) ?? (await this.session.sharedTargets(folder))
+            folders.set(folder, resolve)
+            const task = resolve(row.task!)
+            if (
+              !task ||
+              JSON.stringify(task.actions) !==
+                JSON.stringify(row.task!.actions) ||
+              JSON.stringify(task.expected) !==
+                JSON.stringify(row.task!.expected)
+            )
+              throw new Error(
+                '共享报告与本机用例或环境不一致，请重新发起验收。',
+              )
+            row.task = { ...task, rules: row.task!.rules }
+          }
+        }
+        if (current)
+          for (const row of rows) {
+            if (!current.has(row.path))
+              throw new Error('请刷新后检查用例规则。')
+            row.task = { ...row.task!, rules: current.get(row.path) }
+          }
+        // 整批先核对一次，派发每条用例时仍要核对，避免复测到不同版本。
+        for (const row of rows) await this.session.verifyTarget(row.task!)
+        if (!this.connected) throw new Error('面板已关闭，未创建复测任务。')
+        return this.schedule({
+          ...planJob('复测 · ' + source.title, 'batch', rows, extraPrompt),
+          reuseRules: !current,
+        })
+      },
+      () => {
+        // 表单显示复测校验错误，保留其他任务的派发队列。
+      },
+    )
+
+  rerun = (batch: string, id: string) =>
+    this.enqueue(
+      async () => {
+        if (!this.connected || this.state.loading)
+          throw new Error('请等待任务加载完成。')
+        const { jobs, reports } = this.state
+        const source = jobs.find((job) => job.id === batch)
+        const history = indexRetests(jobs, reports).byReport.get(id)
+        if (
+          !source ||
+          !history ||
+          history.latest.batch !== batch ||
+          history.latest.id !== id ||
+          history.latest.status !== 'unknown' ||
+          history.pending
+        )
+          throw new Error('该用例已有新结果或正在重新执行，请刷新任务。')
+
+        const row = rerunRow(source, id)
+        await this.session.verifyTarget(row.task)
+        if (!this.connected) throw new Error('面板已关闭，未创建单条任务。')
+        return this.schedule({
+          ...planJob(
+            '重新执行 · ' + row.title,
+            'single',
+            [row],
+            jobPrompt(source),
+          ),
+          rerunOf: source.id,
+        })
+      },
+      () => {
+        // 由当前用例显示校验错误，不影响其他排队任务。
+      },
+    )
+
+  private async schedule(job: Job) {
+    await this.session.dependencies.requireReady()
+    if (!this.connected) throw new Error('面板已关闭，未创建任务。')
+    await this.session.jobs.save(job)
+    this.update({
+      jobs: [job, ...this.state.jobs],
+      scheduled: [...this.state.scheduled, job.id],
+      error: '',
+    })
+    this.tick()
+    return job.id
+  }
 
   control = (id: string, action: 'pause' | 'resume' | 'stop') =>
     this.enqueue(async () => {
       const job = this.state.jobs.find((j) => j.id === id)
-      if (!job || job.state === 'finished' || job.state === 'stopped') return
+      if (!job || !jobPending(job) || (awaitingStop(job) && action !== 'stop'))
+        return
       const run = currentRow(job)?.run
       if (action === 'resume') {
         if (this.state.scheduled.includes(id)) return
@@ -203,16 +310,32 @@ export class TaskQueue {
       } else if (action === 'pause') {
         await this.save(job, { state: 'paused', note: '' })
       } else {
+        // 先持久化停止派发，即使 DSH 暂时无法取消也不能执行下一条。
         const stopped = await this.save(job, {
           state: 'stopped',
-          note: run
-            ? '已停止派发。已提交的用例可能仍在执行，请核对原会话。'
-            : '',
+          note: run ? '已停止后续派发，正在终止当前用例。' : '',
         })
-        if (run && (await this.session.cancelRun(run)))
-          await this.save(stopped, {
-            note: '已请求中断当前用例，等待会话确认。',
-          })
+        if (run) {
+          const result = await this.session
+            .cancelRun(run)
+            .catch(() => 'unconfirmed')
+          if (result === 'removed') {
+            // 已撤回的排队消息不会产生 turn/end，也没有执行报告。
+            await this.save(stopped, {
+              rows: stopped.rows.map((row) =>
+                row.run?.id === run.id ? { ...row, run: undefined } : row,
+              ),
+              note: '已从 DSH 队列撤回该用例，未开始执行。',
+            })
+          } else {
+            await this.save(stopped, {
+              note:
+                result === 'requested'
+                  ? '已请求中断当前用例，等待 DSH 确认。'
+                  : '已停止后续派发，尚未确认当前用例是否结束。请切回原会话后重试终止。',
+            })
+          }
+        }
       }
       this.tick(true)
     })
@@ -247,6 +370,8 @@ export class TaskQueue {
     }
     let checkpoint: Job | undefined
     try {
+      await this.session.dependencies.requireReady(true)
+      if (!this.connected) return
       await this.session.send(
         acceptancePrompt(id, task),
         task,
@@ -285,6 +410,9 @@ export class TaskQueue {
       const job = this.state.jobs.find((j) => j.id === batch)
       const row = job?.rows.find((r) => r.run?.id === id)
       if (!job || !row || row.status !== 'unknown') return
+      const { jobs, reports } = this.state
+      const history = indexRetests(jobs, reports).byReport.get(id)
+      if (history && (history.pending || history.latest.id !== id)) return
       await this.reconcile(job, row, true, true)
     })
 
@@ -292,14 +420,7 @@ export class TaskQueue {
     const { run, task } = row
     if (!run || !task) return
     let report: Report | undefined = this.state.reports[run.id]
-    if (
-      report &&
-      (report.batch !== job.id ||
-        report.path !== row.path ||
-        report.environment !== task.environment.name ||
-        report.platform !== task.platform ||
-        report.started !== run.started)
-    )
+    if (report && !matchesRun(report, job, row))
       throw new Error('报告与执行计划不匹配。')
     if (!report || retry) {
       let answer =
@@ -324,7 +445,13 @@ export class TaskQueue {
       const total = runnable(job).length
       const result = await recordResult(
         this.session,
-        { ...run, task, batch: job.id, total },
+        {
+          ...run,
+          task: jobTask(job, task),
+          batch: job.id,
+          total,
+          retest: row.retest,
+        },
         answer,
       )
       if (!result.saved)

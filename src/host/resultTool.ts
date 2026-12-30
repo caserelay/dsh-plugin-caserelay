@@ -12,7 +12,7 @@ export const resultTool = {
   name: resultToolName,
   host: 'independent',
   description:
-    '提交当前 CaseRelay 验收或连接检查的最终观察。仅在 CaseRelay 明确要求时调用。按顺序提供截至结束或阻塞时的全部步骤，不提交凭据和截图内容。',
+    '提交当前 CaseRelay 验收或浏览器实测的最终观察。仅在 CaseRelay 明确要求时调用。按顺序提供截至结束或阻塞时的全部步骤，不提交凭据和截图内容。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -39,7 +39,7 @@ export const resultTool = {
             actual: {
               type: 'string',
               description:
-                actualInstruction + '连接检查通过时填写实际占位文字。',
+                actualInstruction + '浏览器实测通过时填写实际占位文字。',
             },
           },
         },

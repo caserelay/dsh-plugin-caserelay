@@ -121,6 +121,86 @@ test('abandon optimistic echo on a rejected prompt', async () => {
   assert.equal(abandoned, 1)
 })
 
+test('同一会话按顺序上传原文件，回显元数据，提示只携带回执', async () => {
+  const files = [
+    new File(['需求'], 'input.md'),
+    new File(['清单'], 'tests.txt'),
+  ]
+  const refs = files.map((file, i) => ({
+    attachmentId: 'digest-' + i,
+    name: file.name,
+    bytes: file.size,
+  }))
+  let active = true
+  let fail = false
+  let switchSession = false
+  let sent = 0
+  let uploads = 0
+  const binding = {
+    session: {
+      sessionId: 's',
+      beginSubmission(input: unknown) {
+        assert.deepEqual(input, {
+          mode: 'queue',
+          text: '草稿',
+          attachments: refs.map((value) => ({ type: 'file', value })),
+        })
+        return { requestId: 'rpc', abandon: () => assert.fail() }
+      },
+      async prompt(
+        parts: unknown,
+        mode: string,
+        signal: unknown,
+        request: string,
+      ) {
+        sent++
+        assert.equal(mode, 'queue')
+        assert.equal(request, 'rpc')
+        assert.deepEqual(parts, [
+          { type: 'text', text: '草稿' },
+          { type: 'file', receiptId: 'receipt-0' },
+          { type: 'file', receiptId: 'receipt-1' },
+        ])
+        return { ok: true }
+      },
+    },
+  }
+  const session = createSessionStore({
+    fileUpload: {
+      async upload(sessionId: string, file: File, name: string) {
+        assert.equal(sessionId, 's')
+        assert.equal(name, file.name)
+        const i = files.indexOf(file)
+        assert.equal(i, uploads++)
+        if (fail && i === 1) return { ok: false, error: { message: '拒绝' } }
+        if (switchSession) active = false
+        return { ok: true, value: { file: refs[i], receiptId: 'receipt-' + i } }
+      },
+    },
+    sessions: {
+      list: {
+        getSnapshot: () => ({
+          byId: { s: { id: 's', retainedBy: { mainView: active ? 1 : 0 } } },
+        }),
+      },
+      binding: () => binding,
+    },
+    remote: {},
+  } as unknown as ClientContext).check('s')!
+  const message = { text: '草稿', files }
+  assert.equal(await session.send(message), 'rpc')
+  uploads = 0
+  fail = true
+  await assert.rejects(session.send(message), /tests\.txt.*上传失败/)
+  assert.equal(uploads, 2)
+  uploads = 0
+  fail = false
+  switchSession = true
+  await assert.rejects(session.send(message), /会话已切换/)
+  assert.equal(uploads, 1)
+  assert.equal(sent, 1)
+})
+
 test('look up only the current turn, even after many tool calls', async () => {
   const history = Array.from({ length: 300 }, () => chunk.event)
   history[210] = user('rpc').event

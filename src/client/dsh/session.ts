@@ -1,9 +1,42 @@
+import type { FileUploadValue } from '@deepseek-ai/dsh-client-file-upload/client'
+import { caseStore } from '@/client/dsh/cases'
+import { planBatch } from '@/client/utils/batch'
+import { requestProject, runProjectCommand } from '@/client/dsh/project'
+import { dependencyStore } from '@/client/dsh/dependencies'
 import { jobStore } from '@/client/dsh/jobs'
 import { reportStore } from '@/client/dsh/reports'
 import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
 import { evidenceDir, evidenceSteps, readScreenshot } from '@/client/dsh/probe'
 import type { ClientContext } from '@/types/dsh/client'
-import type { CheckSession } from '@/types/execution'
+import type { Acceptance, CheckSession } from '@/types/execution'
+import type { Dispatch } from '@/types/jobs'
+import type { EventEntry } from '@/types/dsh/events'
+
+function matchesPrompt(run: Dispatch, blocks?: readonly unknown[]) {
+  const first = blocks?.[0]
+  return (
+    !!first &&
+    typeof first === 'object' &&
+    'type' in first &&
+    first.type === 'text' &&
+    'text' in first &&
+    typeof first.text === 'string' &&
+    first.text.startsWith('[CaseRelay ' + run.id + '] [steps:')
+  )
+}
+
+function ownsActiveTurn(run: Dispatch, entries: readonly EventEntry[]) {
+  // DSH 会把 time-context 等上下文也写成 user/message。只检查本轮最后一条用户请求。
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const { type, data } = entries[i].event
+    if (type === 'turn/start' || type === 'turn/end') return false
+    if (type !== 'user/message' || data.source?.kind !== 'user') continue
+    return (
+      data.source.rpcId === run.requestId && matchesPrompt(run, data.content)
+    )
+  }
+  return false
+}
 
 export function createSessionStore(ctx: ClientContext) {
   const list = ctx.sessions.list
@@ -17,40 +50,99 @@ export function createSessionStore(ctx: ClientContext) {
   function check(sessionId: string): CheckSession | undefined {
     const binding = ctx.sessions.binding(sessionId)
     if (!binding) return
+    function isCurrent() {
+      return (
+        active() === sessionId && ctx.sessions.binding(sessionId) === binding
+      )
+    }
+    async function verifyTarget(task: Acceptance) {
+      const root = list.getSnapshot().byId[sessionId]?.cwd
+      const paths = [
+        ['docs/cases/' + task.path, task.version],
+        [
+          'config/env/' + task.environment.name + '.json',
+          task.environment.version,
+        ],
+      ] as const
+      await Promise.all(
+        paths.map(async ([path, version]) => {
+          const result = await ctx.remote.workspaceFiles.stat(
+            sessionId,
+            workspaceLocation(root, path),
+          )
+          if (
+            !root ||
+            !version ||
+            !result.ok ||
+            result.value.version !== version ||
+            !insideWorkspace(root, result.value.absolutePath, path)
+          )
+            throw new Error(
+              path + ' 已变化或无法读取，请重新读取后制定新计划。',
+            )
+        }),
+      )
+    }
+    const reports = reportStore(ctx, sessionId)
     return {
+      verifyTarget,
+      dependencies: dependencyStore(async () => {
+        if (!isCurrent()) return
+        const response = await runProjectCommand(ctx, sessionId, 'dependencies')
+        if (isCurrent()) return response
+      }),
+      async sharedTargets(folder) {
+        const project = await requestProject(ctx, sessionId, 'open')
+        const { items } = await caseStore(ctx, sessionId, active).load(folder)
+        return (task) =>
+          planBatch(
+            items.filter((item) => item.path === task.path),
+            project,
+            task.environment.name,
+            task.platform,
+          )[0]?.task
+      },
       sessionId,
-      reports: reportStore(ctx, sessionId),
+      reports,
       jobs: jobStore(ctx, sessionId),
       async cancelRun(run) {
-        if (
-          run.sessionId !== sessionId ||
-          active() !== sessionId ||
-          ctx.sessions.binding(sessionId) !== binding
-        )
-          return false
-        // DSH cancels the active turn, never a specific queued request.
-        const entries = binding.eventSource.getSnapshot().entries
-        for (let i = entries.length - 1; i >= 0; i--) {
-          const { type, data } = entries[i].event
-          if (type === 'turn/start' || type === 'turn/end') return false
-          if (type !== 'user/message') continue
-          if (
-            data.source?.kind !== 'user' ||
-            data.source.rpcId !== run.requestId ||
-            !data.content?.some(
-              (b) =>
-                b.type === 'text' &&
-                b.text?.startsWith('[CaseRelay ' + run.id + '] [steps:'),
+        if (run.sessionId !== sessionId || !isCurrent()) return 'unconfirmed'
+        const ownsTurn = () =>
+          ownsActiveTurn(run, binding.eventSource.getSnapshot().entries)
+        // cancel 会中断整个活动轮次。尚未开始的请求只能按消息 ID 单独撤回。
+        if (!ownsTurn()) {
+          const state = await ctx.remote.session.state({
+            sessionId: binding.session.sessionId,
+          })
+          if (!isCurrent()) return 'unconfirmed'
+          const item =
+            state.ok &&
+            state.value.queue?.find(
+              (message) =>
+                message.placement === 'queued' &&
+                message.rpcId === run.requestId &&
+                matchesPrompt(run, message.content),
             )
-          )
-            return false
-          return (await binding.session.cancel()).ok
+          if (item) {
+            const removed = await binding.session.updateQueue(item.id, {
+              kind: 'remove',
+            })
+            if (removed.ok) return 'removed'
+          }
+          // 查询或撤回期间可能刚好出队，再检查一次执行权。
+          if (!isCurrent() || !ownsTurn()) return 'unconfirmed'
         }
-        return false
+        return (await binding.session.cancel()).ok ? 'requested' : 'unconfirmed'
       },
       events: binding.eventSource,
       screenshot: (id: string, step?: number) =>
-        readScreenshot(ctx, sessionId, id, step),
+        readScreenshot(
+          ctx,
+          sessionId,
+          id,
+          step,
+          step ? reports.asset(id, step) : undefined,
+        ),
       async steps(id: string, count: number) {
         if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
         const path = evidenceDir(id)
@@ -84,54 +176,45 @@ export function createSessionStore(ctx: ClientContext) {
           onChange()
         }
       },
-      async send(text, task, onRequest) {
-        if (task) {
-          const root = list.getSnapshot().byId[sessionId]?.cwd
-          const paths = [
-            ['docs/cases/' + task.path, task.version],
-            [
-              'config/env/' + task.environment.name + '.json',
-              task.environment.version,
-            ],
-          ] as const
-          await Promise.all(
-            paths.map(async ([path, version]) => {
-              const result = await ctx.remote.workspaceFiles.stat(
-                sessionId,
-                workspaceLocation(root, path),
-              )
-              if (
-                !root ||
-                !version ||
-                !result.ok ||
-                result.value.version !== version ||
-                !insideWorkspace(root, result.value.absolutePath, path)
-              )
-                throw new Error(
-                  path + ' 已变化或无法读取，请重新读取后制定新计划。',
-                )
-            }),
+      async send(message, task, onRequest) {
+        if (task) await verifyTarget(task)
+        if (!isCurrent()) throw new Error('请重新选择工作区。')
+        const { text, files } =
+          typeof message === 'string' ? { text: message, files: [] } : message
+        const uploads: FileUploadValue[] = []
+        for (const file of files) {
+          const result = await ctx.fileUpload.upload(
+            binding.session.sessionId,
+            file,
+            file.name,
           )
+          if (!isCurrent()) throw new Error('会话已切换，未发送生成请求。')
+          if (!result.ok)
+            throw new Error(
+              '附件「' + file.name + '」上传失败。' + result.error.message,
+            )
+          uploads.push(result.value)
         }
-        if (
-          active() !== sessionId ||
-          ctx.sessions.binding(sessionId) !== binding
-        )
-          throw new Error('请重新选择工作区。')
+        // DSH 用文件元数据展示待发送的消息，实际请求只携带同一会话的上传回执。
         const submission = binding.session.beginSubmission({
           mode: 'queue',
           text,
-          attachments: [],
+          attachments: uploads.map(({ file }) => ({
+            type: 'file',
+            value: file,
+          })),
         })
         try {
           await onRequest?.(submission.requestId)
-          if (
-            active() !== sessionId ||
-            ctx.sessions.binding(sessionId) !== binding
-          )
-            throw new Error('会话已切换。')
+          if (!isCurrent()) throw new Error('会话已切换。')
           const reply = await binding.session.prompt(
-            [{ type: 'text', text }],
+            [
+              { type: 'text', text },
+              ...uploads.map(({ receiptId }) => ({
+                type: 'file' as const,
+                receiptId,
+              })),
+            ],
             'queue',
             undefined,
             submission.requestId,

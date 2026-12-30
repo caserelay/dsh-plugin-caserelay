@@ -1,5 +1,5 @@
 import { CaseMarkdown } from '@/client/components/CaseMarkdown'
-import { RulePreview } from '@/client/components/RulePreview'
+import { RuleList } from '@/client/components/RulePicker'
 import { RunOptions } from '@/client/components/RunOptions'
 import { CaseReferences } from '@/client/components/CaseReferences'
 import { CaseReports } from '@/client/components/CaseReports'
@@ -135,8 +135,8 @@ export function CaseDetailPage({
           ))}
         </div>
       )}
-      {item.rule && <RulePreview rule={item.rule} />}
-      <section className="detail-run" aria-label="执行验收">
+      <RuleList rules={item.resolvedRules} />
+      <section className="detail-run run-settings" aria-label="执行验收">
         <h2>执行验收</h2>
         {item.ruleError ? (
           <p role="alert">{item.ruleError}</p>
@@ -153,21 +153,13 @@ export function CaseDetailPage({
             platform={platform}
             setPlatform={setPlatform}
           >
-            <div className="detail-target">
-              <span>执行地址</span>
-              {env ? (
-                <code>{env.origin}</code>
-              ) : (
-                <span>{options.length ? '请先选择环境' : '—'}</span>
-              )}
-            </div>
             <CaseExecution
               queue={queue}
               session={session}
               task={
                 env && {
                   path: item.path,
-                  ...(item.rule && { rule: item.rule }),
+                  rules: item.resolvedRules,
                   version: item.version,
                   environment: env,
                   platform,
@@ -236,6 +228,7 @@ export function CaseDetailPage({
           <p>请打开项目会话后查看报告。</p>
         ) : history.length ? (
           <CaseReports
+            jobs={snapshot.jobs}
             reports={history}
             session={session}
             expanded={expanded}

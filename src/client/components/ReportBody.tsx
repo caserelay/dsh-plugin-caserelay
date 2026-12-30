@@ -7,6 +7,7 @@ import type { ReportBodyProps } from '@/types/ui/reports'
 
 const reportTones = {
   passed: 'success',
+  flaky: 'warning',
   failed: 'danger',
   blocked: 'warning',
   unknown: 'warning',
@@ -19,6 +20,12 @@ export function ReportStatus({ report }: { report: Report }) {
 
 export function ReportBody({ report, session }: ReportBodyProps) {
   const { id, available, actions, expected, text } = report
+  if (!actions.length)
+    return (
+      <div className="report-body">
+        {report.tool} · {text || outcomeLabel(report)}
+      </div>
+    )
   const { summary, missing } = evidenceSummary(report)
   return (
     <div className="report-body">

@@ -1,6 +1,5 @@
 import { CaseListItem } from '@/client/pages/CaseListPage/CaseListItem'
 import { CaseStageList } from '@/client/pages/CaseListPage/CaseStageList'
-import { RuleEditor } from '@/client/pages/CaseListPage/RuleEditor'
 import {
   catalogCases,
   filterCases,
@@ -36,7 +35,6 @@ const platformFilters = platformOptions.map((id) => ({
 }))
 
 export function CaseListPage({
-  saveRule,
   stage,
   items,
   errors,
@@ -47,7 +45,6 @@ export function CaseListPage({
   resetVersion,
 }: CaseListPageProps) {
   const { navigate, openBatch } = useProjectRouter()
-  const [editingRule, editRule] = useState<CaseItem>()
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
   function changePage(next: number) {
@@ -112,7 +109,6 @@ export function CaseListPage({
     const action = groupStage === 'jira' ? '执行整单' : '执行整组'
     const title = action + ' ' + group.key
     const total = group.cases.length
-    const item = group.cases[0]
     const label = title + '（' + total + '）'
     return (
       <>
@@ -120,21 +116,6 @@ export function CaseListPage({
           <span>
             {visible < total ? `本页 ${visible} / ${total} 条` : `${total} 条`}
           </span>
-        )}
-        {visible !== undefined && (
-          <Button
-            size="sm"
-            className="rule-action"
-            data-configured={!!item.rule}
-            aria-label={'业务规则 ' + group.key}
-            title={item.rule?.title ?? '添加业务规则'}
-            onClick={() => editRule(item)}
-          >
-            业务规则
-          </Button>
-        )}
-        {item.ruleError && (
-          <span className="group-warning">业务规则读取异常</span>
         )}
         {group.incomplete && (
           <span className="group-warning">有用例读取异常，请先修复。</span>
@@ -144,7 +125,7 @@ export function CaseListPage({
           variant={visible === undefined ? 'primary' : 'outline'}
           icon={<IconPlayOutlineRegular />}
           aria-label={label}
-          disabled={group.incomplete || !!item.ruleError}
+          disabled={group.incomplete}
           onClick={() =>
             openBatch({
               title,
@@ -182,13 +163,6 @@ export function CaseListPage({
   }
   return (
     <section className="case-library">
-      {editingRule && (
-        <RuleEditor
-          item={editingRule}
-          save={saveRule}
-          close={() => editRule(undefined)}
-        />
-      )}
       <header className="case-toolbar">
         <h1>{stage ? stageLabels[stage] + '用例' : '全部用例'}</h1>
         <Button

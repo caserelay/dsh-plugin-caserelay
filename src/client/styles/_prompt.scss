@@ -1,0 +1,14 @@
+.caserelay-panel .prompt-preview {
+  margin: 12px 0 4px;
+  padding-inline-start: 14px;
+  border-inline-start: 2px solid var(--dsw-alias-border-l4);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+
+  section + section {
+    margin-top: 16px;
+  }
+}

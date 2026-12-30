@@ -90,5 +90,6 @@ export async function runProjectCommand(
   if (!reply.ok) throw new Error(reply.error.message)
   const result = reply.value?.result
   if (result?.kind !== 'success')
-    throw new Error(result?.text || '项目创建失败。')
+    throw new Error(result?.text || '项目操作失败。')
+  return result.text
 }

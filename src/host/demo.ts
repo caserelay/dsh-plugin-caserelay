@@ -56,6 +56,7 @@ export async function prepareDemo(root: string) {
         await writeFile(file, body)
       }
     }
+    await writeFile(join(temp, '.gitignore'), '/.caserelay/\n')
     await writeFile(join(temp, marker), signature)
     await rename(temp, target)
     return '已创建 TodoMVC 示例项目。'

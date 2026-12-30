@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as flush } from 'node:timers/promises'
@@ -9,7 +9,15 @@ import { acceptancePrompt } from '@/client/dsh/acceptance'
 import { createSessionStore } from '@/client/dsh/session'
 import { saveJob } from '@/host/jobs'
 import { resultTool } from '@/host/resultTool'
-import { parseJob } from '@/shared/jobs'
+import { awaitingStop, jobPending, parseJob } from '@/shared/jobs'
+import {
+  acceptanceResult,
+  canRetest,
+  indexRetests,
+  retestPlan,
+} from '@/shared/retests'
+import { parseReport } from '@/shared/reports'
+import { paginateReports } from '@/client/utils/reportPagination'
 import type { Job } from '@/types/jobs'
 import type { CheckSession, Acceptance } from '@/types/execution'
 import type { ClientContext } from '@/types/dsh/client'
@@ -44,6 +52,7 @@ function fixture() {
   const prompts: string[] = []
   const cancelled: string[] = []
   const session = {
+    dependencies: { requireReady: async () => {} },
     sessionId: 's1',
     events: { getSnapshot: () => ({ entries: [] }), subscribe: () => () => {} },
     jobs: {
@@ -77,7 +86,7 @@ function fixture() {
     },
     async cancelRun(run: { id: string }) {
       cancelled.push(run.id)
-      return true
+      return 'requested'
     },
   } as unknown as CheckSession
   return { session, jobs, receipts, reports, sent, prompts, cancelled }
@@ -193,18 +202,22 @@ test('恢复混合批次后只发送当前用例分组的规则，共用提示�
     '跨组',
     'batch',
     [
-      { ...a, task: { ...a.task, rule: first } },
-      { ...b, path, task: { ...b.task, path, rule: second } },
+      { ...a, task: { ...a.task, rules: { 'money/RULE-0001': first } } },
+      {
+        ...b,
+        path,
+        task: { ...b.task, path, rules: { 'edit/RULE-0001': second } },
+      },
     ],
     '统一检查',
   )
   await flush()
   const job = jobs.get(id)!
   assert.deepEqual(job.rules, {
-    'jira/TEST-1': first,
-    'regression/tasks/edit': second,
+    'money/RULE-0001': first,
+    'edit/RULE-0001': second,
   })
-  assert.ok(job.rows.every((r) => !r.task?.rule))
+  assert.ok(job.rows.every((r) => !r.task?.rules))
   assert.throws(() => parseJob({ ...job, rules: { 'jira/TEST-2': first } }))
   assert.match(prompts[0], /按下单汇率换算/)
   assert.doesNotMatch(prompts[0], /只更新标题/)
@@ -454,7 +467,7 @@ test('host rejects stale checkpoints and accepts a matching result after panel d
   )
 })
 
-test('never cancel an unrelated turn or a queued request', async () => {
+test('DSH 上下文注入不影响正在执行的用例中断，排队用例只按消息编号撤回', async () => {
   const run = {
     id: crypto.randomUUID(),
     requestId: 'rpc',
@@ -469,11 +482,27 @@ test('never cancel an unrelated turn or a queued request', async () => {
       content: [{ type: 'text', text: acceptancePrompt(run.id, row(1).task) }],
     },
   }
+  const entries = [{ event }]
+  const removed: string[] = []
+  const queued = {
+    id: 'queue-id',
+    placement: 'queued',
+    rpcId: 'rpc',
+    content: event.data.content,
+  }
+  let queue: (typeof queued)[] = []
+  let onRead = () => {}
   const binding = {
-    eventSource: { getSnapshot: () => ({ entries: [{ event }] }) },
+    eventSource: { getSnapshot: () => ({ entries }) },
     session: {
+      sessionId: 's1',
       cancel: async () => {
         calls++
+        return { ok: true }
+      },
+      updateQueue: async (id: string, action: unknown) => {
+        assert.deepEqual(action, { kind: 'remove' })
+        removed.push(id)
         return { ok: true }
       },
     },
@@ -487,15 +516,130 @@ test('never cancel an unrelated turn or a queued request', async () => {
       },
       binding: () => binding,
     },
-    remote: {},
+    remote: {
+      session: {
+        state: async () => {
+          onRead()
+          return { ok: true, value: { queue } }
+        },
+      },
+    },
   } as unknown as ClientContext)
   const session = store.check('s1')!
-  assert.equal(await session.cancelRun(run), false)
+  assert.equal(await session.cancelRun(run), 'unconfirmed')
   event.data.source.rpcId = 'rpc'
-  assert.equal(await session.cancelRun(run), true)
+  entries.push({
+    event: {
+      type: 'user/message',
+      data: { source: { kind: 'time-context', rpcId: '' }, content: [] },
+    },
+  })
+  assert.equal(await session.cancelRun(run), 'requested')
+  assert.equal(
+    await session.cancelRun({ ...run, id: crypto.randomUUID() }),
+    'unconfirmed',
+  )
+  assert.equal(
+    await session.cancelRun({ ...run, sessionId: 's2' }),
+    'unconfirmed',
+  )
+  const other = {
+    event: {
+      type: 'user/message',
+      data: { source: { kind: 'user', rpcId: 'other' }, content: [] },
+    },
+  }
+  entries.push(other)
+  assert.equal(await session.cancelRun(run), 'unconfirmed')
+  queue = [
+    { ...queued, id: 'wrong-rpc', rpcId: 'other' },
+    { ...queued, id: 'wrong-run', content: [{ type: 'text', text: 'other' }] },
+    { ...queued, id: 'context', placement: 'context' },
+  ]
+  assert.equal(await session.cancelRun(run), 'unconfirmed')
+  queue.push(queued)
+  assert.equal(await session.cancelRun(run), 'removed')
+  assert.deepEqual(removed, ['queue-id'])
+  entries.pop()
+  queue = []
   event.type = 'turn/end'
-  assert.equal(await session.cancelRun(run), false)
+  assert.equal(await session.cancelRun(run), 'unconfirmed')
   assert.equal(calls, 1)
+  // 在查询队列期间，该请求已进入当前轮次。
+  onRead = () => {
+    event.type = 'user/message'
+  }
+  assert.equal(await session.cancelRun(run), 'requested')
+  assert.equal(calls, 2)
+})
+
+test('停止派发后仍能重试终止，收到中断事件才确认，剩余用例不派发', async (t) => {
+  const { session, jobs, reports, sent } = fixture()
+  const q = new TaskQueue(session)
+  t.after(q.connect())
+  await flush()
+  const id = await q.start('工单', 'batch', [row(1), row(2)])
+  await flush()
+  const run = jobs.get(id)!.rows[0].run!
+  session.cancelRun = async () => {
+    throw new Error('会话暂时断开')
+  }
+  await q.control(id, 'stop')
+  await flush()
+  assert.equal(awaitingStop(jobs.get(id)!), true)
+  assert.match(jobs.get(id)!.note, /重试终止/)
+  assert.deepEqual(q.snapshot().scheduled, [])
+  await q.control(id, 'resume')
+  assert.equal(jobs.get(id)!.state, 'stopped')
+  session.cancelRun = async () => 'requested'
+  await q.control(id, 'stop')
+  await flush()
+  assert.match(jobs.get(id)!.note, /等待 DSH 确认/)
+  assert.equal(reports.size, 0)
+  session.events.getSnapshot = () => ({
+    entries: [
+      {
+        event: {
+          type: 'user/message',
+          data: { source: { kind: 'user', rpcId: run.requestId } },
+        },
+      },
+      {
+        event: {
+          type: 'user/message',
+          data: { source: { kind: 'time-context' } },
+        },
+      },
+      { event: { type: 'turn/end', data: { reason: { kind: 'aborted' } } } },
+    ],
+  })
+  await q.reload()
+  await flush()
+  assert.equal(reports.get(run.id)?.status, 'cancelled')
+  assert.equal(jobs.get(id)!.state, 'stopped')
+  assert.equal(jobPending(jobs.get(id)!), false)
+  assert.equal(jobs.get(id)!.note, '')
+  assert.deepEqual(sent, [row(1).path])
+})
+
+test('撤回 DSH 排队消息后直接结束，保留未执行状态，不生成虚假报告', async (t) => {
+  const { session, jobs, reports, sent } = fixture()
+  session.cancelRun = async () => 'removed'
+  const q = new TaskQueue(session)
+  t.after(q.connect())
+  await flush()
+  const id = await q.start('排队工单', 'batch', [row(1), row(2)])
+  await flush()
+  await q.control(id, 'stop')
+  await q.reload()
+  await flush()
+  const stopped = jobs.get(id)!
+  assert.equal(stopped.state, 'stopped')
+  assert.equal(jobPending(stopped), false)
+  assert.ok(stopped.rows.every((item) => !item.status && !item.run))
+  assert.match(stopped.note, /撤回/)
+  assert.deepEqual(sent, [row(1).path])
+  assert.equal(reports.size, 0)
 })
 
 test('recheck delayed evidence only updates the original report and never submits again', async (t) => {
@@ -555,4 +699,442 @@ test('unconfirmed submission stays pending across reconnect without resending', 
   await q2.control(id, 'resume')
   await flush()
   assert.equal(sent.length, 1)
+})
+test('异常批量复测沿用原规则、平台和环境，重启后按每条用例的最新关联报告更新整单', async (t) => {
+  const { session, jobs, reports, receipts, sent, prompts } = fixture()
+  const verified: string[] = []
+  session.verifyTarget = async (task) => {
+    verified.push(task.path)
+  }
+  const originalImage = Object.getOwnPropertyDescriptor(globalThis, 'Image')
+  Object.defineProperty(globalThis, 'Image', {
+    configurable: true,
+    value: class {
+      async decode() {}
+    },
+  })
+  t.after(() => {
+    if (originalImage) Object.defineProperty(globalThis, 'Image', originalImage)
+    else Reflect.deleteProperty(globalThis, 'Image')
+  })
+  session.screenshot = async () => new Blob(['image'])
+  let queue = new TaskQueue(session)
+  const disconnect = queue.connect()
+  t.after(disconnect)
+  await flush()
+  const rule = { title: '汇率', body: '按成交日汇率换算' }
+  const items = [1, 2, 3].map((i) => {
+    const item = row(i)
+    return {
+      ...item,
+      task: {
+        ...item.task,
+        rules: { 'pricing/RULE-0001': rule },
+        platform: 'mb',
+      },
+    }
+  })
+  const id = await queue.start('TEST-1', 'batch', items, '首轮说明')
+  await flush()
+  async function finish(batch: string, n: number, status: string) {
+    const runId = jobs.get(batch)!.rows[n].run!.id
+    receipts.set(runId, { runId, steps: [{ status, actual: '实际观察' }] })
+    await queue.reload()
+    await flush()
+    return parseReport(JSON.parse(JSON.stringify(reports.get(runId))))
+  }
+  function index() {
+    const { jobs, reports } = queue.snapshot()
+    return indexRetests([...jobs].reverse(), reports)
+  }
+  const result = () => acceptanceResult(jobs.get(id)!, index())
+  const exceptions = () =>
+    paginateReports(
+      [...reports.values()],
+      { query: '', exceptions: true, size: 10, requested: 1 },
+      index(),
+    )
+  const first = await finish(id, 0, 'FAIL')
+  const pass = await finish(id, 1, 'PASS')
+  const blocked = await finish(id, 2, 'BLOCKED')
+  assert.equal(result().summary, '通过 1 · 失败 1 · 阻塞 1')
+  assert.throws(() => retestPlan(index(), [pass.id]))
+  const original = structuredClone(jobs.get(id))
+  const again = await queue.retest([blocked.id, first.id, first.id], '重新核对')
+  await flush()
+  assert.deepEqual(verified, [first.path, blocked.path])
+  assert.deepEqual(jobs.get(again)!.rules, jobs.get(id)!.rules)
+  assert.ok(prompts.at(-1)!.includes('重新核对'))
+  assert.ok(prompts.at(-1)!.includes(rule.body))
+  assert.ok(!prompts.at(-1)!.includes('首轮说明'))
+  assert.equal(canRetest(first, index().byReport.get(first.id)), false)
+  await assert.rejects(queue.retest([first.id]), /正在复测/)
+  assert.deepEqual(queue.snapshot().scheduled, [again])
+  const retried = await finish(again, 0, 'PASS')
+  assert.notEqual(retried.id, first.id)
+  assert.deepEqual(retried.retest, {
+    batch: id,
+    original: first.id,
+    previous: first.id,
+  })
+  assert.equal(retried.platform, 'mb')
+  assert.equal(retried.environment, 'pre')
+  assert.equal(result().summary, '通过 2 · 阻塞 1')
+  assert.equal(result().label, '阻塞')
+  disconnect()
+  queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const failed = await finish(again, 1, 'FAIL')
+  assert.equal(result().summary, '通过 2 · 失败 1')
+  assert.equal(exceptions().total, 1)
+  assert.deepEqual(exceptions().rows[0].visible, [failed])
+  assert.equal(exceptions().rows[0].rows.length, 3)
+  assert.throws(() => retestPlan(index(), [blocked.id]))
+  const last = await queue.retest([failed.id])
+  await flush()
+  const final = await finish(last, 0, 'PASS')
+  assert.deepEqual(final.retest, {
+    batch: id,
+    original: blocked.id,
+    previous: failed.id,
+  })
+  assert.deepEqual(
+    index()
+      .byReport.get(blocked.id)!
+      .attempts.map((r) => r.id),
+    [blocked.id, failed.id, final.id],
+  )
+  assert.equal(index().byReport.get(final.id)!.original.id, blocked.id)
+  assert.deepEqual(result(), {
+    label: '通过',
+    tone: 'success',
+    summary: '通过 3',
+  })
+  assert.equal(exceptions().total, 0)
+  assert.equal(
+    paginateReports(
+      [...reports.values()],
+      { query: '', exceptions: false, size: 10, requested: 1 },
+      index(),
+    ).total,
+    3,
+  )
+  assert.deepEqual(jobs.get(id), original)
+  assert.deepEqual(reports.get(first.id), first)
+  assert.deepEqual(reports.get(blocked.id), blocked)
+  assert.deepEqual(sent, [
+    first.path,
+    pass.path,
+    blocked.path,
+    first.path,
+    blocked.path,
+    blocked.path,
+  ])
+})
+
+function record(job: Job, n: number, status: Report['status']) {
+  const item = job.rows[n]
+  const task = item.task!
+  const id = crypto.randomUUID()
+  const started = Date.now()
+  item.run = { id, started, requestId: 'request', sessionId: 's1' }
+  item.status = status
+  return parseReport({
+    id,
+    started,
+    batch: job.id,
+    total: job.rows.filter((r) => r.task).length,
+    path: item.path,
+    title: item.title,
+    environment: task.environment.name,
+    platform: task.platform,
+    actions: task.actions,
+    expected: task.expected,
+    text: '实际结果',
+    available: [1],
+    status,
+    retest: item.retest,
+  })
+}
+
+test('复测拒绝跨批次、已过期的选择，后续用例版本变化时整批都不派发', async (t) => {
+  const { session, jobs, reports, sent } = fixture()
+  const first = planJob('首轮', 'batch', [row(1), row(2)])
+  const second = planJob('独立轮次', 'single', [row(1)])
+  const a = record(first, 0, 'failed')
+  const b = record(first, 1, 'blocked')
+  const other = record(second, 0, 'failed')
+  for (const report of [a, b, other]) reports.set(report.id, report)
+  for (const job of [first, second])
+    jobs.set(job.id, { ...job, state: 'finished' })
+  session.verifyTarget = async (task) => {
+    if (task.path === b.path) throw new Error('用例版本已变化')
+  }
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  await assert.rejects(queue.retest([]), /请选择失败或阻塞/)
+  await assert.rejects(queue.retest([a.id, other.id]), /同一原批次/)
+  await assert.rejects(queue.retest([crypto.randomUUID()]), /已更新/)
+  await assert.rejects(queue.retest([b.id, a.id]), /用例版本已变化/)
+  assert.equal(jobs.size, 2)
+  assert.deepEqual(sent, [])
+  assert.deepEqual(queue.snapshot().scheduled, [])
+})
+
+test('重算只采纳同一计划、环境、平台、规则和版本，保留未执行和跳过项', () => {
+  const original = planJob('计划', 'batch', [
+    row(1),
+    row(2),
+    { path: row(3).path, title: '跳过项', reason: '不适用' },
+  ])
+  const failed = record(original, 0, 'failed')
+  original.state = 'stopped'
+  const independent = planJob('独立执行', 'single', [row(1)])
+  const other = record(independent, 0, 'passed')
+  const reports = { [failed.id]: failed, [other.id]: other }
+  const base = indexRetests([original, independent], reports)
+  const plan = retestPlan(base, [failed.id])
+  const retry = planJob('复测', 'batch', plan.rows)
+  function result(job: Job, report?: Report) {
+    const all = { ...reports, ...(report && { [report.id]: report }) }
+    return acceptanceResult(
+      original,
+      indexRetests([job, original, independent], all),
+    )
+  }
+  const passed = record(retry, 0, 'passed')
+  const before = acceptanceResult(original, base)
+  assert.equal(before.summary, '通过 0 · 失败 1 · 未执行 1 · 跳过 1')
+  assert.deepEqual(result(retry, passed), {
+    label: '未完成',
+    tone: 'neutral',
+    summary: '通过 1 · 未执行 1 · 跳过 1',
+  })
+  for (const changes of [
+    { version: 'case-v2' },
+    { platform: 'mb' },
+    { environment: { ...row(1).task.environment, version: 'env-v2' } },
+    { environment: { ...row(1).task.environment, name: 'ft' } },
+    { rules: { 'cash/RULE-0001': { title: '新规则', body: '汇率变更' } } },
+  ]) {
+    const different = planJob('复测', 'batch', [
+      { ...plan.rows[0], task: { ...plan.rows[0].task!, ...changes } },
+    ])
+    assert.deepEqual(result(different, record(different, 0, 'passed')), before)
+  }
+  assert.deepEqual(result(retry, { ...passed, retest: undefined }), before)
+  assert.deepEqual(
+    result(retry, {
+      ...passed,
+      retest: { ...passed.retest!, original: other.id },
+    }),
+    before,
+  )
+  assert.deepEqual(result(retry, { ...passed, status: 'cancelled' }), before)
+  assert.equal(result(retry, { ...passed, status: 'unknown' }).label, '待核实')
+  assert.equal(
+    acceptanceResult(original, indexRetests([original], {})).label,
+    '待核实',
+  )
+  assert.throws(() =>
+    parseReport({
+      ...passed,
+      retest: { ...passed.retest, previous: passed.id },
+    }),
+  )
+  assert.throws(() =>
+    parseJob({
+      ...retry,
+      rows: [
+        { ...retry.rows[0], retest: { ...passed.retest, original: 'bad' } },
+      ],
+    }),
+  )
+})
+
+test('待核实只重跑选中用例，保留原批次、报告和本轮执行要求', async (t) => {
+  const { session, jobs, reports, receipts, sent, prompts } = fixture()
+  const rule = { title: '订单', body: '按成交日汇率换算' }
+  const item = row(2)
+  const source = planJob(
+    '整单',
+    'batch',
+    [
+      row(1),
+      {
+        ...item,
+        task: {
+          ...item.task,
+          platform: 'pc',
+          rules: { 'money/RULE-0001': rule },
+        },
+      },
+      row(3),
+    ],
+    '沿用本次说明',
+  )
+  const passed = record(source, 0, 'passed')
+  const unknown = record(source, 1, 'unknown')
+  source.state = 'paused'
+  jobs.set(source.id, source)
+  reports.set(passed.id, passed)
+  reports.set(unknown.id, unknown)
+  const before = structuredClone(source)
+  const verified: string[] = []
+  session.verifyTarget = async (task) => {
+    verified.push(task.path)
+  }
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const index = () =>
+    indexRetests(queue.snapshot().jobs, queue.snapshot().reports)
+  await assert.rejects(queue.rerun(source.id, passed.id))
+  await assert.rejects(queue.rerun(crypto.randomUUID(), unknown.id))
+  assert.throws(() => retestPlan(index(), [unknown.id]))
+  const [run, duplicate] = await Promise.allSettled([
+    queue.rerun(source.id, unknown.id),
+    queue.rerun(source.id, unknown.id),
+  ])
+  assert.equal(run.status, 'fulfilled')
+  assert.equal(duplicate.status, 'rejected')
+  await flush()
+  const retry = jobs.get(run.value)!
+  assert.equal(retry.kind, 'single')
+  assert.equal(retry.rows.length, 1)
+  assert.deepEqual(retry.rows[0].task, source.rows[1].task)
+  assert.deepEqual(verified, [item.path])
+  assert.deepEqual(sent, [item.path])
+  assert.ok(prompts[0].includes(rule.body))
+  assert.ok(prompts[0].includes('沿用本次说明'))
+  assert.equal(index().byReport.get(unknown.id)?.pending, retry.id)
+  assert.deepEqual(queue.snapshot().scheduled, [retry.id])
+  const runId = retry.rows[0].run!.id
+  assert.notEqual(runId, unknown.id)
+  receipts.set(runId, {
+    runId,
+    steps: [{ status: 'FAIL', actual: '没有显示' }],
+  })
+  await queue.reload()
+  await flush()
+  const latest = reports.get(runId)!
+  assert.deepEqual(latest.retest, {
+    batch: source.id,
+    original: unknown.id,
+    previous: unknown.id,
+  })
+  assert.equal(index().byReport.get(unknown.id)?.latest.id, runId)
+  assert.equal(
+    acceptanceResult(source, index()).summary,
+    '通过 1 · 失败 1 · 未执行 1',
+  )
+  assert.equal(canRetest(latest, index().byReport.get(runId)), true)
+  await assert.rejects(queue.rerun(source.id, unknown.id))
+  receipts.set(unknown.id, {
+    runId: unknown.id,
+    steps: [{ status: 'BLOCKED', actual: '迟到的回执' }],
+  })
+  await queue.recheck(source.id, unknown.id)
+  assert.deepEqual(jobs.get(source.id), before)
+  assert.deepEqual(reports.get(unknown.id), unknown)
+  assert.deepEqual(sent, [item.path])
+  await queue.control(source.id, 'resume')
+  await flush()
+  assert.deepEqual(sent, [item.path, row(3).path])
+})
+
+test('重跑使用最近一轮复测的快照，拒绝过期版本和篡改，更新整单结论', async (t) => {
+  const { session, jobs, reports, sent, prompts } = fixture()
+  const source = planJob('整单', 'batch', [row(1)])
+  const failed = record(source, 0, 'failed')
+  source.state = 'finished'
+  const plan = retestPlan(indexRetests([source], { [failed.id]: failed }), [
+    failed.id,
+  ])
+  const rule = { title: '新规则', body: '按支付时间计算' }
+  plan.rows[0].task!.rules = { 'pricing/RULE-0002': rule }
+  const previous = planJob('复测', 'batch', plan.rows, '检查支付')
+  previous.reuseRules = false
+  const unknown = record(previous, 0, 'unknown')
+  previous.state = 'finished'
+  for (const job of [source, previous]) jobs.set(job.id, job)
+  for (const report of [failed, unknown]) reports.set(report.id, report)
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  session.verifyTarget = async () => {
+    throw new Error('用例已变化')
+  }
+  await assert.rejects(queue.rerun(previous.id, unknown.id), /用例已变化/)
+  assert.deepEqual(sent, [])
+  assert.equal(jobs.size, 2)
+  session.verifyTarget = async () => {}
+  const id = await queue.rerun(previous.id, unknown.id)
+  await flush()
+  assert.deepEqual(sent, [unknown.path])
+  assert.ok(prompts[0].includes(rule.body))
+  assert.ok(prompts[0].includes('检查支付'))
+  const retry = jobs.get(id)!
+  assert.deepEqual(retry.rows[0].retest, {
+    batch: source.id,
+    original: failed.id,
+    previous: unknown.id,
+  })
+  const cwd = await mkdtemp(join(tmpdir(), 'rerun-test-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const dir = join(cwd, '.caserelay', 'tasks')
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, previous.id + '.json'), JSON.stringify(previous))
+  const initial = {
+    ...retry,
+    revision: 1,
+    rows: retry.rows.map((row) => ({ ...row, run: undefined })),
+  }
+  await assert.rejects(
+    saveJob(cwd, { ...initial, extraPrompt: '其他说明' }),
+    /不一致/,
+  )
+  await assert.rejects(
+    saveJob(cwd, {
+      ...initial,
+      rules: { 'pricing/RULE-0002': { ...rule, body: '其他规则' } },
+    }),
+    /不一致/,
+  )
+  await saveJob(cwd, initial)
+  await saveJob(cwd, retry)
+  const final = record(retry, 0, 'passed')
+  const history = indexRetests([retry, previous, source], {
+    [final.id]: final,
+    [failed.id]: failed,
+    [unknown.id]: unknown,
+  })
+  assert.equal(acceptanceResult(source, history).label, '通过')
+  assert.equal(history.byReport.get(final.id)?.attempts.length, 3)
+})
+
+test('缺少依赖不创建任务，派发前失去依赖则暂停，恢复后只发送一次', async (t) => {
+  const { session, jobs, sent, reports } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  let ready = false
+  session.dependencies.requireReady = async (dispatch) => {
+    if (!ready || dispatch) throw new Error('缺少依赖')
+  }
+  await assert.rejects(queue.start('单条', 'single', [row(1)]), /缺少依赖/)
+  assert.equal(jobs.size, 0)
+  ready = true
+  const id = await queue.start('整单', 'batch', [row(1), row(2)])
+  await flush()
+  assert.equal(jobs.get(id)?.state, 'paused')
+  assert.equal(jobs.get(id)?.rows[0].run, undefined)
+  assert.equal(sent.length, 0)
+  assert.equal(reports.size, 0)
+  session.dependencies.requireReady = async () => {}
+  await queue.control(id, 'resume')
+  await flush()
+  assert.deepEqual(sent, [row(1).path])
 })

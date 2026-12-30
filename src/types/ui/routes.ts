@@ -8,7 +8,7 @@ export type Page = keyof typeof paths
 
 export type CaseOrigin =
   | { page: 'tasks'; jobId: string; rowPath?: string }
-  | { page: 'reports' | 'exceptions'; reportId: string }
+  | { page: 'reports' | 'exceptions'; reportId: string; expand?: boolean }
 
 export interface CaseRoutesProps {
   queue?: TaskQueue

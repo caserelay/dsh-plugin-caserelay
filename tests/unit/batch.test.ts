@@ -1,7 +1,12 @@
 import { selectedEnvironment } from '@/client/dsh/acceptance'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createGroupLookup, toggleCases, planBatch } from '@/client/utils/batch'
+import {
+  createGroupLookup,
+  formatBatchTitle,
+  toggleCases,
+  planBatch,
+} from '@/client/utils/batch'
 import type { CaseItem } from '@/types/cases'
 
 const item: CaseItem = {
@@ -28,6 +33,27 @@ const project = {
     version: 'v2',
   })),
 }
+
+test('任务与报告卡片统一整单、整组标题，保留复测前缀和业务名称', () => {
+  for (const prefix of ['', '复测 · ']) {
+    assert.equal(
+      formatBatchTitle(prefix + '执行整单 QA-1'),
+      prefix + '整单执行 QA-1',
+    )
+    assert.equal(
+      formatBatchTitle(prefix + '执行整组 tasks / edit'),
+      prefix + '整组执行 tasks / edit',
+    )
+  }
+  for (const title of [
+    '整单执行 QA-1',
+    '整组执行 tasks / edit',
+    '批量执行',
+    '执行整组操作',
+  ]) {
+    assert.equal(formatBatchTitle(title), title)
+  }
+})
 
 test('whole ticket matches exact directory and separates linked regression', () => {
   const find = createGroupLookup([linked, other, item], [], 'jira')
@@ -95,14 +121,18 @@ test('page selection preserves identical filenames in different folders', () => 
 test('混选时关联回归不继承需求规则，文件损坏时仅跳过该组', () => {
   const rule = { title: '汇率', body: '保留两位小数。' }
   const rows = planBatch(
-    [{ ...item, rule }, linked, { ...other, ruleError: '业务规则缺少标题' }],
+    [
+      { ...item, resolvedRules: { 'money/RULE-0001': rule } },
+      linked,
+      { ...other, ruleError: '业务规则缺少标题' },
+    ],
     project,
     'ft',
     'pc',
   )
-  assert.deepEqual(rows[0].task?.rule, rule)
+  assert.deepEqual(rows[0].task?.rules?.['money/RULE-0001'], rule)
   assert.ok(rows[1].task)
-  assert.equal(rows[1].task.rule, undefined)
+  assert.equal(rows[1].task.rules, undefined)
   assert.equal(rows[2].task, undefined)
   assert.equal(rows[2].reason, '业务规则缺少标题')
 })
@@ -166,4 +196,21 @@ test('prefer development when available and respect explicit environment choices
   assert.equal(selectedEnvironment([ft, production], ''), undefined)
   assert.equal(selectedEnvironment([ft, production], 'pre'), undefined)
   assert.equal(selectedEnvironment([ft, production], 'production'), production)
+})
+test('批量追加按路径去重，各条用例保留自己的默认规则', () => {
+  const a = 'tasks/RULE-0001',
+    b = 'pricing/RULE-0001'
+  const rule = { title: '计数', body: '按未完成项统计' }
+  const common = { title: '金额', body: '四舍五入' }
+  const defaults = { [a]: rule }
+  const rows = planBatch(
+    [{ ...item, resolvedRules: defaults }, linked],
+    project,
+    'ft',
+    'pc',
+    { [b]: common, [a]: rule },
+  )
+  assert.deepEqual(Object.keys(rows[0].task!.rules!), [a, b])
+  assert.deepEqual(Object.keys(rows[1].task!.rules!), [b, a])
+  assert.deepEqual(Object.keys(defaults), [a])
 })

@@ -34,7 +34,6 @@ export interface CaseStageListProps {
 }
 
 export interface CaseListPageProps {
-  saveRule: CaseStore['saveRule']
   stage?: CaseTarget['stage']
   items: CaseItem[]
   errors: string[]
@@ -62,6 +61,7 @@ export type CaseOptions = ReturnType<typeof caseOptions>
 
 export interface ChoiceInputProps {
   label: string
+  help?: string
   placeholder: string
   options: { id: string; label: string }[]
   value: string

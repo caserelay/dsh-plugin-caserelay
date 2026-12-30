@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   generationPrompt,
+  needsJira,
   parseProposal,
   ticket,
 } from '@/client/dsh/generation'
@@ -8,7 +9,7 @@ import { observeToolResults, readToolTurn } from '@/client/dsh/toolTurn'
 import { draftToolName } from '@/shared/drafts'
 import { targetFolder } from '@/client/utils/caseTarget'
 import type { CaseStore, CaseTarget } from '@/types/cases'
-import type { CheckSession } from '@/types/execution'
+import type { CheckSession, SessionMessage } from '@/types/execution'
 import type { GenerationRequest, TicketProposal } from '@/types/generation'
 
 export function useGeneration(session: CheckSession, store: CaseStore) {
@@ -18,7 +19,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
   const [proposal, setProposal] = useState<TicketProposal>()
   async function generate(
     value: string,
-    requirement: string,
+    material: SessionMessage,
     readIssue: boolean,
     target: CaseTarget,
   ) {
@@ -40,13 +41,24 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
       const prompt = generationPrompt(
         id,
         issue,
-        requirement,
+        material,
         existing,
         readIssue,
         folder,
       )
-      setStatus('正在提交需求…')
-      const requestId = await session.send(prompt)
+      if (needsJira(issue, material, readIssue)) {
+        setStatus('正在检查浏览器依赖…')
+        await session.dependencies.requireReady()
+      }
+      setStatus(
+        material.files.length
+          ? '正在上传附件并提交生成请求…'
+          : '正在提交生成请求…',
+      )
+      const requestId = await session.send({
+        text: prompt,
+        files: material.files,
+      })
       setPending({ id, requestId, key: issue.key, folder, existing })
       setStatus('已提交，等待 Agent 接收…')
     } catch (e) {
@@ -69,7 +81,7 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
       )
       if (!turn) return
       if (turn.status === 'running') {
-        setStatus('Agent 正在分析需求并生成草稿…')
+        setStatus('Agent 正在分析测试范围并生成草稿…')
         return
       }
       setStatus('')

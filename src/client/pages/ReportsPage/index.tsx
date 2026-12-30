@@ -1,91 +1,43 @@
 import {
   Button,
-  IconChevronDownOutlineRegular,
-  IconChevronUpOutlineRegular,
-  IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
   Input,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { useState, useEffect, useRef } from 'react'
-import { summarizeOutcomes } from '@/shared/reports'
+import { useState, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { Pagination, PageSummary } from '@/client/components/Pagination'
 import { paginateReports } from '@/client/utils/reportPagination'
-import { ReportBody, ReportStatus } from '@/client/components/ReportBody'
-import { detailRoute } from '@/client/router/routes'
+import { indexRetests } from '@/shared/retests'
+import { paths } from '@/client/router/routes'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
-import type { Report } from '@/types/reports'
+import { ReportGroup } from './ReportGroup'
 import type { CaseOrigin } from '@/types/ui/routes'
-import type { ReportRowProps, ReportsPageProps } from '@/types/ui/reports'
-
-function ReportRow({ report, session, titleRef, openCase }: ReportRowProps) {
-  const [open, toggle] = useState(false)
-  const { title, path } = report
-  return (
-    <article>
-      <header className="report-heading">
-        <div className="report-title">
-          <div>
-            <button
-              type="button"
-              className="case-title-link"
-              ref={titleRef}
-              title="查看用例详情"
-              onClick={openCase}
-            >
-              {title}
-            </button>
-            <ReportStatus report={report} />
-          </div>
-          <small>{path}</small>
-        </div>
-        <div className="report-actions">
-          <Button
-            size="sm"
-            icon={<IconRefreshOutlineRegular />}
-            onClick={openCase}
-          >
-            打开用例复测
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            icon={
-              open ? (
-                <IconChevronUpOutlineRegular />
-              ) : (
-                <IconChevronDownOutlineRegular />
-              )
-            }
-            aria-expanded={open}
-            onClick={() => toggle(!open)}
-          >
-            {open ? '收起' : '查看报告'}
-          </Button>
-        </div>
-      </header>
-      {open && <ReportBody report={report} session={session} />}
-    </article>
-  )
-}
+import type { ReportsPageProps } from '@/types/ui/reports'
 
 export function ReportsPage({
   session,
+  queue,
   exceptions,
   scrollToTop,
 }: ReportsPageProps) {
   const { page: activePage, origin, navigate } = useProjectRouter()
   const source = exceptions ? 'exceptions' : 'reports'
   const [restored, setRestored] = useState<CaseOrigin>()
-  const targetId =
-    origin?.page === source && origin !== restored ? origin.reportId : undefined
-  const target = useRef<HTMLButtonElement>(null)
+  const [jumpId, setJumpId] = useState<string>()
+  const returning = origin?.page === source && origin !== restored
+  const targetId = jumpId ?? (returning ? origin.reportId : undefined)
   const [query, setQuery] = useState('')
-  const [reports, setReports] = useState<Report[]>([])
-  const [errors, setErrors] = useState<string[]>([])
-  const [version, refresh] = useState(0)
-  const [loading, setLoading] = useState(true)
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
+  const { jobs, reports, error, loading } = useSyncExternalStore(
+    queue.subscribe,
+    queue.snapshot,
+  )
+  const index = useMemo(() => indexRetests(jobs, reports), [jobs, reports])
+  const ordered = useMemo(
+    () => Object.values(reports).sort((a, b) => b.started - a.started),
+    [reports],
+  )
+
   function changePage(next: number) {
     setPage(next)
     scrollToTop()
@@ -94,32 +46,14 @@ export function ReportsPage({
     setQuery(value)
     setPage(1)
   }
-  useEffect(
-    () => session.reports.subscribe(() => refresh((v) => v + 1)),
-    [session],
-  )
-  useEffect(() => {
-    let stale = false
-    setLoading(true)
-    session.reports
-      .load()
-      .then(
-        (result) => {
-          if (stale) return
-          setReports(result.reports)
-          setErrors(result.errors)
-        },
-        (error) => {
-          if (!stale) setErrors([error.message])
-        },
-      )
-      .finally(() => {
-        if (!stale) setLoading(false)
-      })
-    return () => {
-      stale = true
+  function jump(id: string) {
+    if (exceptions) {
+      navigate(paths.reports, { page: 'reports', reportId: id, expand: true })
+    } else {
+      setQuery('')
+      setJumpId(id)
     }
-  }, [version, session])
+  }
   const {
     page,
     pages,
@@ -127,16 +61,19 @@ export function ReportsPage({
     first,
     last,
     total,
-  } = paginateReports(reports, { query, exceptions, requested, size, targetId })
+  } = paginateReports(
+    ordered,
+    { query, exceptions, requested, size, targetId },
+    index,
+  )
   const navigation = { label: '报告', page, pages, change: changePage }
   useEffect(() => {
     if (activePage !== source || loading) return
-    // 数据更新可能改变原报告所在页。定位完成后保留新页码，后续翻页不再受返回目标影响。
     if (page !== requested) setPage(page)
-    if (!targetId) return
-    setRestored(origin)
-    target.current?.focus({ preventScroll: true })
-    target.current?.scrollIntoView({ block: 'center' })
+    if (targetId) {
+      setRestored(origin)
+      setJumpId(undefined)
+    }
   }, [activePage, source, targetId, loading, page, requested, origin])
   return (
     <section className="reports-page" hidden={activePage !== source}>
@@ -145,11 +82,16 @@ export function ReportsPage({
         <Button
           size="sm"
           disabled={loading}
-          onClick={() => refresh((v) => v + 1)}
+          onClick={() => void queue.reload()}
         >
           刷新报告
         </Button>
       </header>
+      {exceptions && (
+        <p>
+          按原批次展示最新异常。可勾选同一批次中失败或阻塞的用例复测，历史记录保留在验收报告中。
+        </p>
+      )}
       <Input
         className="report-search"
         icon={<IconSearchOutlineRegular />}
@@ -158,7 +100,7 @@ export function ReportsPage({
         value={query}
         onChange={(e) => search(e.target.value)}
       />
-      {errors.length > 0 && <p role="alert">{errors.join('、')}</p>}
+      {error && <p role="alert">{error}</p>}
       <PageSummary
         {...navigation}
         count={total + ' 个批次'}
@@ -174,44 +116,20 @@ export function ReportsPage({
             : '暂无验收报告，执行用例后会自动保存。'}
         </p>
       )}
-      {groups.map(({ rows, visible }) => {
-        const { batch, environment, platform, total: batchSize } = rows[0]
-        const { summary } = summarizeOutcomes(rows)
-        return (
-          <section key={batch} className="report-group">
-            <header>
-              <b>
-                {environment} · {platform === 'pc' ? '电脑端' : '移动端'}
-              </b>
-              <time>
-                {new Date(rows[rows.length - 1].started).toLocaleString(
-                  'zh-CN',
-                )}
-              </time>
-            </header>
-            {batchSize > 1 && (
-              <p>
-                批次 {batch.slice(0, 8)} · 已记录 {rows.length} / {batchSize} ·{' '}
-                {summary}
-              </p>
-            )}
-            {visible.map((report) => (
-              <ReportRow
-                key={report.id}
-                report={report}
-                session={session}
-                titleRef={targetId === report.id ? target : undefined}
-                openCase={() =>
-                  navigate(detailRoute(report.path), {
-                    page: source,
-                    reportId: report.id,
-                  })
-                }
-              />
-            ))}
-          </section>
-        )
-      })}
+      {groups.map(({ rows, visible }) => (
+        <ReportGroup
+          key={rows[0].batch}
+          rows={rows}
+          visible={visible}
+          exceptions={exceptions}
+          session={session}
+          queue={queue}
+          index={index}
+          targetId={targetId}
+          expand={!!jumpId || (returning && origin.expand)}
+          jump={jump}
+        />
+      ))}
       {!loading && total > 0 && (
         <Pagination
           {...navigation}

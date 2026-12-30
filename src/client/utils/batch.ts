@@ -1,9 +1,15 @@
+import { mergeRules } from '@/shared/rules'
+import type { RuleMap } from '@/types/cases'
 import { complete, parseSteps } from '@/shared/steps'
 import { targets } from '@/client/dsh/acceptance'
 import { caseDirectory, groupByDirectory } from '@/client/utils/caseFilters'
 import type { BatchRow } from '@/types/batch'
 import type { CaseItem, CaseTarget } from '@/types/cases'
 import type { Project } from '@/types/project'
+
+export function formatBatchTitle(title: string) {
+  return title.replace(/^(复测 · )?执行(整单|整组)(?=\s|$)/, '$1$2执行')
+}
 
 // 先按完整目录分组，执行范围不随筛选、分页或手动勾选变化。
 export function createGroupLookup(
@@ -59,6 +65,7 @@ export function planBatch(
   project: Project,
   name: string,
   platform: string,
+  extra?: RuleMap,
 ): BatchRow[] {
   return items.map((item) => {
     if (item.ruleError) return { item, reason: item.ruleError }
@@ -73,7 +80,9 @@ export function planBatch(
       item,
       task: {
         path: item.path,
-        ...(item.rule && { rule: item.rule }),
+        ...((item.resolvedRules || extra) && {
+          rules: mergeRules(item.resolvedRules, extra),
+        }),
         version: item.version,
         environment,
         platform,

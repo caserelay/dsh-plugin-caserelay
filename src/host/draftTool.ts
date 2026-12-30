@@ -11,7 +11,7 @@ export const draftTool = {
   name: draftToolName,
   host: 'independent',
   description:
-    '为当前 CaseRelay Jira 或 PRD 生成任务提交全部用例草稿和待确认事项。仅预览，不写文件。无可生成的用例时提交空 cases。',
+    '根据 Jira 工单、PRD 或测试清单，为当前 CaseRelay 生成任务提交全部用例草稿和待确认事项。仅预览，不写文件。无可生成的用例时提交空 cases。',
   parameters: {
     type: 'object',
     additionalProperties: false,

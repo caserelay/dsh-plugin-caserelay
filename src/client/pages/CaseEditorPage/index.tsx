@@ -1,3 +1,4 @@
+import { RulePicker } from '@/client/components/RulePicker'
 import {
   Button,
   Input,
@@ -41,6 +42,7 @@ export function CaseEditorPage({
   const [title, setTitle] = useState(initial?.title || '')
   const [summary, setSummary] = useState(initial?.summary || '')
   const [category, setCategory] = useState(initial?.category || '')
+  const [rules, setRules] = useState(initial?.rules ?? item?.rules ?? [])
   const [tags, setTags] = useState(() => [...new Set(initial?.tags)])
   const [tagInput, setTagInput] = useState('')
   const [platforms, setPlatforms] = useState<string[]>(() =>
@@ -67,6 +69,7 @@ export function CaseEditorPage({
         title: title.trim(),
         summary: summary.trim(),
         category: category.trim(),
+        rules,
         tags: appendTags(tags, tagInput),
         ...(item &&
         !item.platforms.length &&
@@ -234,7 +237,7 @@ export function CaseEditorPage({
           <label>
             摘要
             <textarea
-              rows={2}
+              rows={1}
               placeholder="简述要验证的行为和预期结果"
               value={summary}
               onChange={(e) => setSummary(e.target.value)}
@@ -257,6 +260,7 @@ export function CaseEditorPage({
             tags={{ values: tags, onChange: setTags }}
             disabled={busy}
           />
+          <RulePicker label="默认规则" value={rules} onChange={setRules} />
         </div>
       </section>
       <header className="editor-body-title">

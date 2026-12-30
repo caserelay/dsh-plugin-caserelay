@@ -97,3 +97,21 @@ test('read optional catalog dates and HTTP Jira links without changing the sourc
   assert.equal(invalid.lastUpdated, undefined)
   assert.equal(invalid.jiraUrl, undefined)
 })
+
+test('新建用例按 Hub 示例排列元数据，数组用行内格式', () => {
+  const source = serializeCase('jira/DEMO-1/CASE-0001.md', null, {
+    ...fields,
+    rules: ['tasks/RULE-0001'],
+  })
+  assert.match(
+    source,
+    /^---\ntitle: 编辑\nsummary: 保存\nplatforms: \[pc\]\ncategory: tasks\ntags: \[编辑\]\ncreatedAt: '\d{4}-\d\d-\d\d'\nrules: \[tasks\/RULE-0001\]\n---\n\n## /,
+  )
+  const changed = serializeCase('jira/DEMO-1/CASE-0001.md', source, {
+    ...fields,
+    tags: ['已有', '新增'],
+    platforms: ['pc', 'mb'],
+  })
+  assert.match(changed, /platforms: \[pc, mb\]/)
+  assert.match(changed, /tags: \[已有, 新增\]/)
+})

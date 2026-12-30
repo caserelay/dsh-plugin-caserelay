@@ -16,6 +16,8 @@ export function Disclosure({
   return (
     <DisclosureRow
       className="case-disclosure"
+      rowClassName="case-disclosure-row"
+      titleClassName="case-disclosure-title"
       title={title}
       icon={icon ?? <IconChevronDownOutlineRegular />}
       open={!disabled && open}

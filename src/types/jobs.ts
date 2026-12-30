@@ -1,5 +1,6 @@
 import type { Acceptance, CheckSession } from '@/types/execution'
-import type { Report } from '@/types/reports'
+import type { CaseHistory, RetestIndex } from '@/shared/retests'
+import type { Report, RetestLink, BatchPlan } from '@/types/reports'
 import type { TaskQueue } from '@/client/tasks/queue'
 import type { BusinessRule } from '@/types/cases'
 
@@ -11,6 +12,7 @@ export interface Dispatch {
 }
 
 export interface JobRow {
+  retest?: RetestLink
   path: string
   title: string
   reason?: string
@@ -20,6 +22,10 @@ export interface JobRow {
 }
 
 export interface Job {
+  sharedPlan?: BatchPlan
+  // 仅单条重新执行使用，指向本轮待核实记录所在的任务。
+  rerunOf?: string
+  reuseRules?: boolean
   rules?: Record<string, BusinessRule>
   id: string
   title: string
@@ -44,9 +50,12 @@ export interface TaskViewProps {
   session: CheckSession
 }
 export interface TaskCardProps extends TaskViewProps {
+  index: RetestIndex
   job: Job
 }
 export interface TaskResultProps {
+  showStatus?: boolean
+  history?: CaseHistory
   queue: TaskQueue
   session: CheckSession
   row: JobRow

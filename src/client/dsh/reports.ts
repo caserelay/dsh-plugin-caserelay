@@ -1,6 +1,15 @@
-import { parseReport, reportFolder, reportId } from '@/shared/reports'
+import { readMarkdownReport, type Summary } from '@/shared/markdown-report'
+import type { Job } from '@/types/jobs'
+import { linkArchive } from '@/shared/archive'
+import {
+  parseReport,
+  reportFolder,
+  legacyReportFolder,
+  reportId,
+  environmentPattern,
+} from '@/shared/reports'
 import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
-import type { ClientContext, FileEntry } from '@/types/dsh/client'
+import type { ClientContext } from '@/types/dsh/client'
 import type { Recording, Report } from '@/types/reports'
 
 export function reportStore(ctx: ClientContext, id: string) {
@@ -8,7 +17,9 @@ export function reportStore(ctx: ClientContext, id: string) {
   const listeners = new Set<() => void>()
   const waiting = new Map<string, Recording>()
   const handoffs = new Set<() => void>()
+  const assets = new Map<string, Record<number, string>>()
   return {
+    asset: (id: string, n: number) => assets.get(id)?.[n],
     waiting,
     wait(run: Recording) {
       waiting.set(run.id, run)
@@ -35,27 +46,50 @@ export function reportStore(ctx: ClientContext, id: string) {
         throw new Error(reply.value?.result?.text || '保存失败。')
       listeners.forEach((fn) => fn())
     },
-    async load() {
+    async load(jobs: Job[] = []) {
       const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd ?? ''
       if (!root) throw new Error('请重新打开工作区。')
-      const list = await files.list(id, workspaceLocation(root, reportFolder))
-      const reports: Report[] = []
-      const errors: string[] = []
-      if (!list.ok) {
-        if (list.error.code === 'workspace-file/not-found')
-          return { reports, errors }
-        throw new Error(list.error.message)
+      const reports: Report[] = [],
+        errors: string[] = [],
+        paths: string[] = []
+      const plans = new Map<string, Summary>()
+      const ids = new Set<string>()
+      async function visit(dir: string, depth: number) {
+        const list = await files.list(id, workspaceLocation(root, dir))
+        if (!list.ok) {
+          if (list.error.code !== 'workspace-file/not-found')
+            errors.push(list.error.message)
+          return
+        }
+        if (list.value.path !== dir) throw new Error('报告目录无效。')
+        if (list.value.truncated)
+          errors.push(dir + ' 目录过大，部分报告未加载。')
+        for (const e of list.value.entries) {
+          if (!e.name || /[\\/:]/.test(e.name) || e.name.startsWith('.'))
+            continue
+          const path = dir + '/' + e.name
+          if (dir === legacyReportFolder) {
+            if (
+              e.type === 'file' &&
+              e.name.endsWith('.json') &&
+              reportId.test(e.name.slice(0, -5))
+            )
+              paths.push(path)
+          } else if (
+            e.type === 'directory' &&
+            depth < 4 &&
+            !(depth === 3 && dir.split('/').at(-2) === 'jira') &&
+            (depth === 0
+              ? environmentPattern.test(e.name)
+              : depth !== 1 ||
+                ['jira', 'regression', 'batches'].includes(e.name))
+          ) {
+            await visit(path, depth + 1)
+          } else if (e.type === 'file' && depth >= 2 && e.name.endsWith('.md'))
+            paths.push(path)
+        }
       }
-      if (list.value.path !== reportFolder) throw new Error('报告目录无效。')
-      if (list.value.truncated) errors.push('目录过大，部分报告未加载。')
-      const entries = list.value.entries.filter(
-        (e) =>
-          e.type === 'file' &&
-          e.name.endsWith('.json') &&
-          reportId.test(e.name.slice(0, -5)),
-      )
-      async function read({ name }: Pick<FileEntry, 'name'>) {
-        const path = reportFolder + '/' + name
+      async function read(path: string) {
         try {
           const reply = await files.readBytes(
             id,
@@ -65,21 +99,40 @@ export function reportStore(ctx: ClientContext, id: string) {
           if (
             !reply.ok ||
             !reply.value.eof ||
-            reply.value.data.length > 1024 * 1024 ||
+            reply.value.data.length > 4 * 1024 * 1024 ||
             !insideWorkspace(root, reply.value.absolutePath, path)
           )
             throw new Error()
-          const report = parseReport(
-            JSON.parse(new TextDecoder().decode(reply.value.data)),
-          )
-          if (name !== report.id + '.json') throw new Error()
-          reports.push(report)
+          const source = new TextDecoder().decode(reply.value.data)
+          const legacy = path.startsWith(legacyReportFolder + '/')
+          const item = legacy
+            ? parseReport(JSON.parse(source))
+            : readMarkdownReport(path.slice(reportFolder.length + 1), source)
+          if (!('id' in item)) {
+            plans.set(item.batch, item)
+            return
+          }
+          if (legacy && path !== legacyReportFolder + '/' + item.id + '.json')
+            throw new Error()
+          if (ids.has(item.id)) {
+            if (!legacy) errors.push('重复报告编号 ' + item.id)
+            return
+          }
+          ids.add(item.id)
+          reports.push(item)
         } catch {
-          errors.push('无法读取 ' + name)
+          errors.push('无法读取 ' + path)
         }
       }
-      for (let i = 0; i < entries.length; i += 6)
-        await Promise.all(entries.slice(i, i + 6).map(read))
+      for (const directory of [reportFolder, legacyReportFolder]) {
+        paths.length = 0
+        await visit(directory, 0)
+        for (let i = 0; i < paths.length; i += 6)
+          await Promise.all(paths.slice(i, i + 6).map(read))
+      }
+      linkArchive(jobs, reports, plans)
+      assets.clear()
+      for (const r of reports) if (r.assets) assets.set(r.id, r.assets)
       return { reports: reports.sort((a, b) => b.started - a.started), errors }
     },
   }
