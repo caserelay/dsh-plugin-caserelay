@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { useState } from 'react'
 import { resolveRules } from '@/shared/rules'
 import { useCatalog } from '@/client/hooks/useCases'
@@ -31,6 +32,7 @@ export function RulePicker({
   value: string[]
   onChange: (keys: string[]) => void
 }) {
+  const t = useTranslation()
   const { library, loading } = useCatalog()
   const options = library.map(({ key, title }) => ({
     id: key,
@@ -38,7 +40,7 @@ export function RulePicker({
   }))
   const missing = value.filter((key) => !library.some((r) => r.key === key))
   if (!options.length && !value.length && !customLabel) return null
-  const label = customLabel ?? '追加规则集'
+  const label = customLabel ?? t('run.extraRules')
   return (
     <div className="rule-picker">
       <span>{label}</span>
@@ -46,17 +48,18 @@ export function RulePicker({
         <FilterMenu
           multiple
           label={label}
-          placeholder="选择业务规则（可多选）"
+          placeholder={t('rule.select')}
           value={value}
           onChange={onChange}
           options={options.concat(
-            missing.map((id) => ({ id, label: '无法读取 · ' + id })),
+            missing.map((id) => ({
+              id,
+              label: t('rule.unreadable') + ' ' + id,
+            })),
           )}
         />
       ) : (
-        <small>
-          {loading ? '正在读取…' : '可在「用例 → 业务规则」中创建规则。'}
-        </small>
+        <small>{loading ? t('common.loading') : t('rule.addHint')}</small>
       )}
       {value.map((key) => {
         const rule = library.find((file) => file.key === key)
@@ -64,7 +67,7 @@ export function RulePicker({
           <RulePreview key={key} folder={key} rule={rule} />
         ) : (
           <small key={key} role="alert">
-            无法读取 {key}，请重新选择。
+            {t('rule.missing', { key })}
           </small>
         )
       })}

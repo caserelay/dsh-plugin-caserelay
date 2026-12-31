@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconChevronLeftOutlineRegular,
@@ -10,6 +11,7 @@ import { StepDetails } from '@/client/components/StepEvidence/StepDetails'
 import type { StepPreviewProps } from '@/types/ui/stepEvidence'
 
 export function StepPreview({ steps, children, close }: StepPreviewProps) {
+  const t = useTranslation()
   const { step, available, count, select } = steps
   const index = available.indexOf(steps.target)
   const previous = available[index - 1]
@@ -23,7 +25,7 @@ export function StepPreview({ steps, children, close }: StepPreviewProps) {
       open
       headless
       className="caserelay-step-preview"
-      title="步骤截图"
+      title={t('steps.screenshots')}
       onClose={close}
       onKeyDownCapture={(event) => {
         if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
@@ -35,14 +37,18 @@ export function StepPreview({ steps, children, close }: StepPreviewProps) {
         if (target) select(target)
       }}
     >
-      <Button className="preview-close" aria-label="关闭预览" onClick={close}>
+      <Button
+        className="preview-close"
+        aria-label={t('steps.close')}
+        onClick={close}
+      >
         <IconCloseOutlineRegular size={16} />
       </Button>
       <div className="preview-controls">
         {available.length > 1 && (
           <Button
-            aria-label="上一步"
-            title="上一步（←）"
+            aria-label={t('steps.previous')}
+            title={t('steps.previousKey')}
             aria-disabled={!previous}
             onClick={() => previous && select(previous)}
           >
@@ -50,12 +56,14 @@ export function StepPreview({ steps, children, close }: StepPreviewProps) {
           </Button>
         )}
         <span aria-live="polite" aria-atomic="true">
-          {steps.target !== step ? '读取截图…' : `第 ${step} / ${count} 步`}
+          {steps.target !== step
+            ? t('steps.loading')
+            : t('steps.of', { step, count })}
         </span>
         {available.length > 1 && (
           <Button
-            aria-label="下一步"
-            title="下一步（→）"
+            aria-label={t('steps.next')}
+            title={t('steps.nextKey')}
             aria-disabled={!next}
             onClick={() => next && select(next)}
           >
@@ -68,7 +76,7 @@ export function StepPreview({ steps, children, close }: StepPreviewProps) {
         ref={details}
         className="preview-details"
         tabIndex={0}
-        aria-label="步骤详情"
+        aria-label={t('steps.details')}
       >
         <StepDetails {...steps} />
       </dl>

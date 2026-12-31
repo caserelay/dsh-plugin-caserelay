@@ -1,3 +1,4 @@
+import { msg, errorNotice, type SystemMessage } from '@/shared/messages'
 import { stepPlan, verifySteps } from '@/client/utils/evidence'
 import type { CheckSession, ProbeResult } from '@/types/execution'
 import type { Recording, Report } from '@/types/reports'
@@ -17,9 +18,9 @@ export async function recordResult(
     () => false,
   )
   let saved: Report | undefined
-  const warnings: string[] = []
+  let warning: SystemMessage | undefined
   if (!preconditionBlocked && checked.missing.length)
-    warnings.push('未取得可读截图的步骤：' + checked.missing.join('、'))
+    warning = msg('error.missingScreens', { value: checked.missing.join(', ') })
   const status =
     answer.status === 'passed' && checked.missing.length
       ? 'unknown'
@@ -47,16 +48,18 @@ export async function recordResult(
       await session.reports.save(report)
       saved = report
     } catch (error) {
-      warnings.push(
-        '报告保存失败：' +
-          (error instanceof Error ? error.message : '请重试。'),
-      )
+      const failure = msg('error.saveReport', {
+        value: errorNotice(error, 'error.retry'),
+      })
+      warning = warning
+        ? msg('notice.lines', { first: warning, second: failure })
+        : failure
     }
   }
   return {
     saved,
     available: checked.available,
     status,
-    warning: warnings.join('\n'),
+    warning: warning ?? ('' as const),
   }
 }

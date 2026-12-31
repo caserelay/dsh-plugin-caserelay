@@ -1,3 +1,4 @@
+import { isNotice, MessageError } from '@/shared/messages'
 import { parseProject } from '@/shared/project'
 import type { ClientContext } from '@/types/dsh/client'
 import type { Project } from '@/types/project'
@@ -9,7 +10,7 @@ export function workspaceLocation(
   relative: string,
 ): WorkspaceLocation {
   if (!root || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(root))
-    throw new Error('请重新打开本地工作区。')
+    throw new MessageError('error.reopenLocal')
   if (
     relative
       .split('/')
@@ -17,7 +18,7 @@ export function workspaceLocation(
         (part) => !part || part === '.' || part === '..' || /[\\:]/.test(part),
       )
   )
-    throw new Error('工作区相对路径无效。')
+    throw new MessageError('error.relativePath')
   const sep = root.includes('\\') ? '\\' : '/'
   return {
     path: root.replace(/[\\/]$/, '') + sep + relative.replaceAll('/', sep),
@@ -30,13 +31,38 @@ export function insideWorkspace(root: string, path: string, relative: string) {
   return normalize(path) === normalize(root) + '/' + relative
 }
 
+export async function readWorkspaceBytes(
+  files: ClientContext['remote']['workspaceFiles'],
+  sessionId: string,
+  root: string | undefined,
+  path: string,
+  limit = Infinity,
+) {
+  const reply = await files.readBytes(
+    sessionId,
+    workspaceLocation(root, path),
+    {},
+  )
+  if (!reply.ok) return reply
+  const { data, absolutePath, eof } = reply.value
+  if (!root || !eof || !insideWorkspace(root, absolutePath, path))
+    throw new MessageError('error.incomplete')
+  // 先检查大小再读取 Blob，保留旧版 DSH 返回的字节视图及其偏移量。
+  const size = 'size' in data ? data.size : data.byteLength
+  if (size > limit) throw new MessageError('error.largeFile', { value: path })
+  const bytes = ArrayBuffer.isView(data)
+    ? data
+    : new Uint8Array('arrayBuffer' in data ? await data.arrayBuffer() : data)
+  return { ok: true as const, value: { ...reply.value, data: bytes } }
+}
+
 export async function requestProject(
   ctx: ClientContext,
   id: string,
   command: string,
 ): Promise<Project> {
   const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd
-  if (!root) throw new Error('请先在本地工作区打开会话。')
+  if (!root) throw new MessageError('error.openSession')
   if (command !== 'open') await runProjectCommand(ctx, id, command)
   const files = ctx.remote.workspaceFiles
   const directory = 'config/env'
@@ -47,7 +73,7 @@ export async function requestProject(
     throw new Error(listing.error.message)
   }
   if (listing.value.truncated || listing.value.path !== directory)
-    throw new Error('环境目录不完整或指向其他位置。')
+    throw new MessageError('error.envFolder')
   try {
     const versions = new Map<string, string>()
     const project = await parseProject(
@@ -60,7 +86,7 @@ export async function requestProject(
           !reply.value.eof ||
           !insideWorkspace(root, reply.value.absolutePath, path)
         )
-          throw new Error('配置文件不完整或路径异常。')
+          throw new MessageError('error.envFile')
         versions.set(file, reply.value.version)
         return reply.value.text
       },
@@ -72,7 +98,7 @@ export async function requestProject(
     return { root, ...project }
   } catch (error) {
     if (error instanceof SyntaxError)
-      throw new Error('项目配置格式有误，请检查 JSON 文件。', { cause: error })
+      throw new MessageError('error.config', undefined, { cause: error })
     throw error
   }
 }
@@ -82,14 +108,31 @@ export async function runProjectCommand(
   id: string,
   command: string,
 ) {
+  const language = ctx.locale?.getSnapshot().active
+  const flag = language
+    ? '--locale=' + (language === 'zh' ? 'zh' : 'en') + ' --structured-errors '
+    : ''
   const reply = await ctx.remote.commands.execute(
     id,
-    '/caserelay ' + command,
+    '/caserelay ' + flag + command,
     [],
   )
   if (!reply.ok) throw new Error(reply.error.message)
   const result = reply.value?.result
-  if (result?.kind !== 'success')
-    throw new Error(result?.text || '项目操作失败。')
-  return result.text
+  if (result?.kind === 'success') return result.text
+  if (!result?.text) throw new MessageError('error.project')
+  if (flag && result.text.startsWith('{')) {
+    const notice = parseCommandError(result.text)
+    if (notice) throw new MessageError(notice)
+  }
+  throw new Error(result.text)
+}
+
+function parseCommandError(text: string) {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (isNotice(value) && typeof value !== 'string') return value
+  } catch {
+    // Preserve unstructured diagnostics from DSH or a different plugin version.
+  }
 }

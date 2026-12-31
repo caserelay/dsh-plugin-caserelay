@@ -1,4 +1,6 @@
-import { paths } from '@/client/router/routes'
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
+import { paths, projectHome } from '@/client/router/routes'
 import { ProjectRoutes } from '@/client/router/ProjectRoutes'
 import { TaskQueue } from '@/client/tasks/queue'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
@@ -26,6 +28,7 @@ export function CaseRelayPanel({
   activity,
   cases,
 }: CaseRelayPanelProps) {
+  const t = useTranslation()
   const panel = useRef<HTMLDivElement>(null)
   const scrollToTop = useCallback(() => panel.current?.scrollTo({ top: 0 }), [])
   const { route, navigate, listPage } = useProjectRouter()
@@ -33,7 +36,7 @@ export function CaseRelayPanel({
     scrollToTop()
   }, [route, scrollToTop])
   const switching = route === paths.projects
-  const previous = useRef<string>(paths.cases)
+  const previous = useRef<string>(projectHome)
   const [project, setProject] = useState<Project>()
   const root = project?.site ? project.root : undefined
   const queue = useMemo(
@@ -44,7 +47,7 @@ export function CaseRelayPanel({
   useEffect(() => {
     if (queue && check) return activity.track(queue, check.sessionId)
   }, [activity, queue, check])
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const [busy, setBusy] = useState(false)
   const [initializing, setInitializing] = useState(available)
   async function perform(action: () => Promise<void>) {
@@ -54,7 +57,7 @@ export function CaseRelayPanel({
     try {
       await action()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '连接失败，请重试。')
+      setError(errorNotice(reason, 'error.connect'))
     } finally {
       setBusy(false)
     }
@@ -71,7 +74,7 @@ export function CaseRelayPanel({
   }, [])
 
   return (
-    <div className="caserelay-panel" ref={panel}>
+    <div className="caserelay-panel" lang={t.locale} ref={panel}>
       <style>{styles}</style>
       <main>
         <header>
@@ -80,11 +83,11 @@ export function CaseRelayPanel({
               <button
                 type="button"
                 className="project-home"
-                aria-label="CaseRelay 首页"
-                title="返回全部用例"
+                aria-label={t('nav.home')}
+                title={t('nav.backTasks')}
                 onClick={() => {
                   if (switching) setError('')
-                  navigate(paths.cases)
+                  navigate(projectHome)
                 }}
               >
                 <strong>CaseRelay</strong>
@@ -118,7 +121,7 @@ export function CaseRelayPanel({
                 setError('')
               }}
             >
-              返回当前项目
+              {t('nav.backProject')}
             </Button>
           ) : (
             available && (
@@ -127,14 +130,14 @@ export function CaseRelayPanel({
                 disabled={busy}
                 onClick={() => loadProject('open')}
               >
-                重新读取
+                {t('common.reload')}
               </Button>
             )
           )}
         </header>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{t.message(error)}</p>}
         {initializing ? (
-          <p role="status">正在读取项目…</p>
+          <p role="status">{t('project.loading')}</p>
         ) : (
           (switching || !project?.site) && (
             <WelcomePage
@@ -142,7 +145,7 @@ export function CaseRelayPanel({
               actions={actions}
               current={project}
               finish={(next) => {
-                navigate(paths.cases)
+                navigate(projectHome)
                 setProject(next)
                 setError('')
               }}

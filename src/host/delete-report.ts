@@ -1,3 +1,4 @@
+import { MessageError, msg } from '@/shared/messages'
 import {
   frontmatter,
   validCaseKey,
@@ -29,7 +30,7 @@ function parse(path: string, source: string) {
       if (/^[\w.-]+\.md$/.test(relative.slice(prefix.length))) return r
     }
   }
-  throw new Error('只能删除用例报告明细。')
+  throw new MessageError('error.deleteDetails')
 }
 
 async function checkRetests(
@@ -38,8 +39,7 @@ async function checkRetests(
   files: ReadonlySet<string>,
   ids: ReadonlySet<string>,
 ) {
-  const message =
-    '有关联复测，请一并勾选后续复测报告，或先从最新一次复测开始删除。'
+  const message = msg('error.linkedReport')
   for (const report of reports) {
     if (!report.batchId) continue
     const key = report.path.slice(0, -3)
@@ -68,14 +68,17 @@ async function checkRetests(
           (r.started > report.started ||
             (r.started === report.started && r.batchId! > report.batchId)))
       )
-        throw new Error(report.path + ' ' + message)
+        throw new MessageError('notice.path', {
+          path: report.path,
+          reason: message,
+        })
     }
   }
   for await (const r of legacyReports(root)) {
     if (!r.retest || files.has(legacyReportFolder + '/' + r.id + '.json'))
       continue
     if (ids.has(r.retest.previous) || ids.has(r.retest.original))
-      throw new Error(r.path + ' ' + message)
+      throw new MessageError('notice.path', { path: r.path, reason: message })
   }
 }
 
@@ -132,7 +135,7 @@ function updateTable(
     new Set(keys).size !== total ||
     keys.length !== total
   )
-    throw new Error('无法安全更新批次清单，请检查汇总文件。')
+    throw new MessageError('error.batchUpdate')
   return {
     keys,
     body: lines
@@ -173,7 +176,7 @@ async function updateSummary(
     (summary.platform &&
       reports.some((item) => item.platform !== summary.platform))
   )
-    throw new Error('报告与批次不匹配。')
+    throw new MessageError('error.batchMismatch')
   const removed = new Set(reports.map((item) => item.path.slice(0, -3)))
   let keys = summary.caseKeys
   let body = before
@@ -183,11 +186,11 @@ async function updateSummary(
     const table = updateTable(body, removed, r.batchId, summary.total)
     keys = table.keys
     body = table.body
-    if (!keys.every(validCaseKey)) throw new Error('批次中的用例路径无效。')
+    if (!keys.every(validCaseKey)) throw new MessageError('error.batchPath')
   }
   const plan = new Set(keys)
   for (const key of removed) {
-    if (!plan.has(key)) throw new Error('报告不在该批次清单中。')
+    if (!plan.has(key)) throw new MessageError('error.batchMissing')
   }
   const counts = await reportCounts(
     root,
@@ -213,7 +216,7 @@ export function deleteReport(
 ) {
   return withProjectWrite(root, async () => {
     const items = Array.isArray(target) ? target : [target]
-    if (!items.length) throw new Error('没有可删除的报告。')
+    if (!items.length) throw new MessageError('error.noDeleteReports')
     const reports: Report[] = []
     const ids = new Set<string>()
     const paths = new Set<string>()
@@ -221,12 +224,16 @@ export function deleteReport(
     const batches = new Map<string, Report[]>()
     for (const item of items) {
       if (typeof item?.path !== 'string' || typeof item.source !== 'string')
-        throw new Error('报告参数无效。')
+        throw new MessageError('error.reportArg')
       const { path, source } = item
       const r = parse(path, source)
-      if (paths.has(path) || ids.has(r.id)) throw new Error('报告重复：' + path)
+      if (paths.has(path) || ids.has(r.id))
+        throw new MessageError('error.reportDuplicate', { value: path })
       if ((await readProjectText(root, path)) !== source)
-        throw new Error(r.path + ' 报告已变化，请刷新后再删除。')
+        throw new MessageError('notice.path', {
+          path: r.path,
+          reason: msg('error.reportChanged'),
+        })
       paths.add(path)
       ids.add(r.id)
       reports.push(r)

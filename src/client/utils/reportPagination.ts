@@ -8,6 +8,7 @@ export function paginateReports(
   reports: readonly Report[],
   { query, exceptions, requested, size, targetId }: ReportPageOptions,
   index?: RetestIndex,
+  localize?: (report: Report) => string,
 ) {
   const batches = new Map<string, Report[]>()
   for (const item of reports) {
@@ -34,6 +35,7 @@ export function paginateReports(
       original.batch,
       original.id,
       outcomeLabel(item),
+      localize?.(item) ?? '',
     ].some((v) => v.toLowerCase().includes(needle))
   }
   // 汇总使用完整批次，列表仅展示匹配的报告。一个批次只占一个分页名额。

@@ -1,3 +1,5 @@
+import { msg } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { GeneratePage } from '@/client/pages/GeneratePage'
 import { Navigate } from 'react-router'
@@ -15,12 +17,6 @@ import { paths, editRoute, detailRoute } from '@/client/router/routes'
 import type { CaseItem } from '@/types/cases'
 import type { CaseRoutesProps, EditDraft } from '@/types/ui/routes'
 
-const backLabels = {
-  tasks: '返回任务列表',
-  reports: '返回验收报告',
-  exceptions: '返回异常报告',
-}
-
 export function CaseRoutes({
   queue,
   store,
@@ -28,6 +24,12 @@ export function CaseRoutes({
   session,
   scrollToTop,
 }: CaseRoutesProps) {
+  const t = useTranslation()
+  const backLabels = {
+    tasks: t('nav.backTaskList'),
+    reports: t('nav.backReports'),
+    exceptions: t('nav.backIssues'),
+  }
   const { folders, items, errors, loading, message, saved } = useCatalog()
   const options = useMemo(() => caseOptions(items), [items])
   const [resetVersion, resetList] = useState(0)
@@ -42,7 +44,7 @@ export function CaseRoutes({
     openBatch,
   } = useProjectRouter()
   const listPath = paths[listPage]
-  const backLabel = origin ? backLabels[origin.page] : '返回用例列表'
+  const backLabel = origin ? backLabels[origin.page] : t('nav.backCases')
   function backFromDetail() {
     navigate(origin ? paths[origin.page] : listPath, origin)
   }
@@ -90,7 +92,7 @@ export function CaseRoutes({
             back={() => navigate(listPath)}
           />
         ) : (
-          <p>请先打开项目会话。</p>
+          <p>{t('error.noSession')}</p>
         )}
       </div>
       <div hidden={route !== paths.create}>
@@ -148,10 +150,10 @@ export function CaseRoutes({
       ) : (
         page === 'detail' &&
         (loading ? (
-          <p>正在读取用例…</p>
+          <p>{t('cases.loading')}</p>
         ) : (
           <>
-            <p>用例不存在或无法读取。</p>
+            <p>{t('cases.unavailable')}</p>
             <Button size="sm" onClick={backFromDetail}>
               {backLabel}
             </Button>
@@ -162,6 +164,7 @@ export function CaseRoutes({
       <div hidden={page !== listPage}>
         <CaseListPage
           key={listPage}
+          session={session}
           stage={listPage === 'cases' ? undefined : listPage}
           items={items}
           errors={errors}
@@ -178,8 +181,8 @@ export function CaseRoutes({
             )
             saved(
               removed.length === 1
-                ? '已删除用例「' + removed[0].title + '」。'
-                : `已删除 ${removed.length} 条用例。`,
+                ? msg('case.removed', { title: removed[0].title })
+                : msg('case.removedMany', { count: removed.length }),
             )
           }}
           scrollToTop={scrollToTop}

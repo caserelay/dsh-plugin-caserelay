@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -10,31 +11,25 @@ import { FieldHelp } from '@/client/components/FieldHelp'
 import type { Step } from '@/types/cases'
 import type { StepEditorProps } from '@/types/ui/cases'
 
-const hints: Record<string, string> = {
-  测试目标: '这条用例要验证什么？',
-  前置条件: '开始前的账号、权限和页面状态',
-  测试数据: '执行时需要的输入值或样例数据',
-  取证要点: '需要截图或记录的关键状态',
-  数据清理: '测试结束后需要恢复的数据或状态',
-}
-
-const descriptions: Record<string, string> = {
-  测试目标: '说明要验证的业务规则。\n例如，修改待办标题后，完成状态保持不变。',
-  前置条件:
-    '写明开始前需要的账号、数据状态及准备方法。\n例如，在隔离会话中打开 TodoMVC，确认列表为空。若已有其他待办且无法隔离，停止执行并说明原因。',
-  测试数据:
-    '列出执行时要用的具体数据。步骤中已写清的内容可以省略。\n例如，原标题为「写邮件」，新标题为「发送周报」。',
-  操作步骤与预期结果:
-    '每一步写清做什么，以及操作后能看到什么。\n例如，勾选「写邮件」后，该项显示删除线，未完成数量减 1。',
-  取证要点:
-    '说明在哪一步截图，以及截图中要能看清哪些信息。\n例如，勾选后同时截取待办标题、复选框和底部计数。',
-  数据清理:
-    '写明取证后如何还原本次变更并复核，失败或阻塞时也要清理。\n例如，只删除本次新增的待办，刷新确认没有残留，再关闭会话。',
-  待确认事项:
-    '列出仍需确认的规则或缺少的资料。\n例如，标题最多允许输入多少个字符？',
-}
-
 export function StepEditor({ outline, update }: StepEditorProps) {
+  const t = useTranslation()
+  const hints: Record<string, string> = {
+    测试目标: t('editor.goalHint'),
+    前置条件: t('editor.preconditionsHint'),
+    测试数据: t('editor.dataHint'),
+    取证要点: t('editor.evidenceHint'),
+    数据清理: t('editor.cleanupHint'),
+  }
+
+  const descriptions: Record<string, string> = {
+    测试目标: t('editor.goalHelp'),
+    前置条件: t('editor.preconditionsHelp'),
+    测试数据: t('editor.dataHelp'),
+    操作步骤与预期结果: t('editor.stepsHelp'),
+    取证要点: t('editor.evidenceHelp'),
+    数据清理: t('editor.cleanupHelp'),
+    待确认事项: t('editor.questionsHelp'),
+  }
   const { steps, sections } = outline
   const editorId = useId()
   const inputs = useRef<(HTMLTextAreaElement | null)[]>([])
@@ -81,9 +76,9 @@ export function StepEditor({ outline, update }: StepEditorProps) {
           return (
             <div key={heading}>
               <div className="editor-field-title">
-                <label htmlFor={fieldId}>{heading}</label>
+                <label htmlFor={fieldId}>{t.section(heading)}</label>
                 <FieldHelp
-                  heading={heading}
+                  heading={t.section(heading)}
                   description={descriptions[heading]}
                 />
               </div>
@@ -109,31 +104,36 @@ export function StepEditor({ outline, update }: StepEditorProps) {
           <section
             key={heading}
             className="editor-steps"
-            aria-label="操作步骤与预期结果"
+            aria-label={t('editor.steps')}
           >
             <header>
               <div className="editor-field-title">
                 <h3>
-                  操作步骤与预期结果<i aria-hidden="true">*</i>
+                  {t('editor.steps')}
+                  <i aria-hidden="true">*</i>
                 </h3>
                 <FieldHelp
-                  heading="操作步骤与预期结果"
+                  heading={t('editor.steps')}
                   description={descriptions.操作步骤与预期结果}
                 />
               </div>
-              <span>共 {steps.length} 步</span>
+              <span>{t('common.steps', { count: steps.length })}</span>
             </header>
             {steps.map((step, i) => (
               <div
                 className="editor-step"
                 key={i}
                 role="group"
-                aria-label={'第 ' + (i + 1) + ' 步'}
+                aria-label={t('steps.number', { step: i + 1 })}
               >
-                <span className="editor-step-number">第 {i + 1} 步</span>
+                <span className="editor-step-number">
+                  {t('steps.number', { step: i + 1 })}
+                </span>
                 {(['action', 'expected'] as const).map((key, column) => (
                   <label key={key}>
-                    {key === 'action' ? '操作' : '预期结果'}
+                    {key === 'action'
+                      ? t('editor.action')
+                      : t('section.expected')}
                     <textarea
                       required
                       rows={2}
@@ -141,7 +141,9 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                         inputs.current[i * 2 + column] = el
                       }}
                       placeholder={
-                        key === 'action' ? '输入操作指令' : '输入可核对的结果'
+                        key === 'action'
+                          ? t('editor.actionHint')
+                          : t('editor.expectedHint')
                       }
                       value={step[key]}
                       onChange={(e) => {
@@ -165,8 +167,8 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                 <div className="step-tools">
                   <Button
                     size="sm"
-                    title="上移"
-                    aria-label="上移"
+                    title={t('editor.up')}
+                    aria-label={t('editor.up')}
                     disabled={!i}
                     onClick={() => move(i, -1)}
                   >
@@ -174,8 +176,8 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                   </Button>
                   <Button
                     size="sm"
-                    title="下移"
-                    aria-label="下移"
+                    title={t('editor.down')}
+                    aria-label={t('editor.down')}
                     disabled={i === steps.length - 1}
                     onClick={() => move(i, 1)}
                   >
@@ -183,8 +185,8 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                   </Button>
                   <Button
                     size="sm"
-                    title="在下方插入一步"
-                    aria-label="在下方插入一步"
+                    title={t('editor.insert')}
+                    aria-label={t('editor.insert')}
                     onClick={() => insert(i + 1)}
                   >
                     <IconPlusOutlineRegular />
@@ -192,8 +194,8 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                   <Button
                     size="sm"
                     className="remove-step"
-                    title="删除"
-                    aria-label="删除"
+                    title={t('common.delete')}
+                    aria-label={t('common.delete')}
                     disabled={steps.length === 1}
                     onClick={() =>
                       change(
@@ -213,9 +215,9 @@ export function StepEditor({ outline, update }: StepEditorProps) {
                 icon={<IconPlusOutlineRegular />}
                 onClick={() => insert(steps.length)}
               >
-                添加步骤
+                {t('editor.add')}
               </Button>
-              <span>按 Enter 切换到下一项，末项按 Enter 新增步骤</span>
+              <span>{t('editor.enter')}</span>
             </footer>
           </section>
         )

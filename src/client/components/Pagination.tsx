@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   Menu,
@@ -23,28 +24,32 @@ export function PageSummary({
   clear,
   message,
 }: PageSummaryProps) {
+  const t = useTranslation()
   return (
     <div className="page-summary">
       <div role="status" className="page-count">
         {loading ? (
           <>
             <StateDot state="ongoing" />
-            正在读取{label}…
+            {t('pagination.load', { label })}
           </>
         ) : (
           <>
             <span>{count}</span>
             {pages > 1 && (
               <span>
-                显示 {first === last ? first : first + '–' + last} · 第 {page} /{' '}
-                {pages} 页
+                {t('pagination.show', {
+                  range: first === last ? first : first + '–' + last,
+                  page,
+                  pages,
+                })}
               </span>
             )}
           </>
         )}
         {clear && (
           <Button size="sm" onClick={clear}>
-            清空筛选
+            {t('common.resetFilters')}
           </Button>
         )}
       </div>
@@ -53,14 +58,14 @@ export function PageSummary({
         <div className="page-buttons">
           <Button
             size="sm"
-            aria-label={'上一页' + label}
+            aria-label={t('pagination.prevLabel', { label })}
             disabled={page === 1}
             icon={<IconChevronLeftOutlineRegular />}
             onClick={() => change(page - 1)}
           />
           <Button
             size="sm"
-            aria-label={'下一页' + label}
+            aria-label={t('pagination.nextLabel', { label })}
             disabled={page === pages}
             icon={<IconChevronRightOutlineRegular />}
             onClick={() => change(page + 1)}
@@ -80,9 +85,16 @@ export function Pagination({
   change,
   resize,
 }: PaginationProps) {
+  const t = useTranslation()
   const [open, setOpen] = useState(false)
+  const unitName = t(
+    unit === 'batches' ? 'pagination.batches' : 'pagination.items',
+  )
   return (
-    <nav aria-label={label + '分页'} className="list-pagination">
+    <nav
+      aria-label={t('pagination.label', { label })}
+      className="list-pagination"
+    >
       <Menu
         portal
         open={open}
@@ -94,13 +106,19 @@ export function Pagination({
             aria-expanded={open}
             onClick={() => setOpen(!open)}
           >
-            每页 {size} {unit}
+            {t('pagination.size', {
+              size,
+              unit: unitName,
+            })}
             <IconChevronDownOutlineRegular size={14} />
           </Button>
         }
         items={[10, 20, 50].map((n) => ({
           id: String(n),
-          label: '每页 ' + n + ' ' + unit,
+          label: t('pagination.size', {
+            size: n,
+            unit: unitName,
+          }),
         }))}
         selectedId={String(size)}
         onClose={() => setOpen(false)}
@@ -115,7 +133,7 @@ export function Pagination({
           disabled={page === 1}
           onClick={() => change(page - 1)}
         >
-          上一页
+          {t('pagination.previous')}
         </Button>
         {pageNumbers(page, pages).map((n) => (
           <Button
@@ -124,7 +142,7 @@ export function Pagination({
             size="sm"
             variant={page === n ? 'primary' : 'ghost'}
             aria-current={page === n ? 'page' : undefined}
-            aria-label={'第 ' + n + ' 页'}
+            aria-label={t('pagination.page', { page: n })}
             onClick={() => change(n)}
           >
             {n}
@@ -138,7 +156,7 @@ export function Pagination({
           disabled={page === pages}
           onClick={() => change(page + 1)}
         >
-          下一页
+          {t('pagination.next')}
         </Button>
       </div>
     </nav>

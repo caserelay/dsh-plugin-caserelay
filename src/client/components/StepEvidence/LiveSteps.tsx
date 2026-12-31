@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { StateDot } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useEffect, useState } from 'react'
 import { observeSteps } from '@/client/dsh/stepProgress'
@@ -10,6 +11,7 @@ export function LiveSteps({
   started,
   label,
 }: LiveStepsProps) {
+  const t = useTranslation()
   const [seconds, tick] = useState(0)
   const [steps, setSteps] = useState<number[]>([])
   const [error, setError] = useState(false)
@@ -42,27 +44,30 @@ export function LiveSteps({
         <StateDot state="ongoing" />
         <strong>{label}</strong>
         <span>
-          已用 {Math.floor(seconds / 60)} 分 {seconds % 60} 秒
+          {t('steps.elapsed', {
+            min: Math.floor(seconds / 60),
+            sec: seconds % 60,
+          })}
         </span>
       </div>
       <progress
         max={task.count}
         value={steps.length}
-        aria-label="步骤截图进度"
+        aria-label={t('steps.progress')}
       />
       <div role="status">
-        已收到 {steps.length} / {task.count} 张步骤截图
+        {t('steps.progressCount', { count: steps.length, total: task.count })}
       </div>
       {error
-        ? '暂时无法读取进度，正在重试'
+        ? t('steps.progressError')
         : steps.length === task.count
-          ? '截图已齐，等待最终核验'
+          ? t('steps.received')
           : latest
-            ? '最近收到第 ' +
-              latest +
-              ' 步截图 · ' +
-              (task.actions?.[latest - 1] || '')
-            : '等待第一步截图'}
+            ? t('steps.latest', {
+                step: latest,
+                action: task.actions?.[latest - 1] || '',
+              })
+            : t('steps.waiting')}
     </div>
   )
 }

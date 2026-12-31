@@ -20,6 +20,8 @@ export const paths = {
   projects: '/projects',
 } as const
 
+export const projectHome = paths.tasks
+
 const routes = (Object.keys(paths) as Page[]).map((id) => ({
   id,
   path: paths[id],

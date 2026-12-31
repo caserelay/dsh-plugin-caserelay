@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { ImageLightbox } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import type { ScreenshotProps } from '@/types/ui/common'
@@ -9,19 +10,20 @@ export function Screenshot({
   onError,
   renderPreview,
 }: ScreenshotProps) {
+  const t = useTranslation()
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
   const picture = src ? (
     <img key={src} src={src} alt={alt} onError={onError} />
   ) : (
-    <span role="status">{error ? '截图已不可用' : '读取截图…'}</span>
+    <span role="status">{error ? t('steps.missing') : t('steps.loading')}</span>
   )
   return (
     <>
       <button
         className="screenshot-preview"
         type="button"
-        aria-label={'查看原图 · ' + alt}
+        aria-label={t('steps.viewOriginal') + ' ' + alt}
         aria-haspopup="dialog"
         disabled={!src}
         onClick={() => setOpen(true)}
@@ -35,7 +37,7 @@ export function Screenshot({
               <ImageLightbox
                 src={src}
                 alt={alt}
-                labels={{ dialog: alt, close: '关闭预览' }}
+                labels={{ dialog: alt, close: t('steps.close') }}
                 onClose={close}
               />
             ))}

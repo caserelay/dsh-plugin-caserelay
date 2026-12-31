@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import { readRuleKeys } from '@/shared/rule-refs'
 import { parseDocument, isSeq, Scalar } from 'yaml'
 import type { CaseFields, CaseItem } from '@/types/cases'
@@ -16,10 +17,10 @@ export const platformOptions = ['pc', 'mb'] as const
 
 function split(source: string) {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source)
-  if (!match) throw new Error('缺少用例信息。')
+  if (!match) throw new MessageError('error.noMetadata')
   const doc = parseDocument(match[1])
   if (doc.errors.length || doc.warnings.length)
-    throw new Error('用例信息格式有误。')
+    throw new MessageError('error.metadata')
   return { doc, body: source.slice(match[0].length) }
 }
 
@@ -50,7 +51,7 @@ export function readCase(path: string, source: string): CaseItem {
   const data = doc.toJS({ maxAliasCount: 20 })
   const [kind, a] = path.split('/')
   const field = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
-  if (!field(data?.title)) throw new Error('缺少用例标题。')
+  if (!field(data?.title)) throw new MessageError('error.titleRequired')
   const lastUpdated =
     typeof data.lastUpdated === 'string' ? Date.parse(data.lastUpdated) : NaN
   const platforms: unknown = data.platforms ?? []
@@ -61,7 +62,7 @@ export function readCase(path: string, source: string): CaseItem {
     !Array.isArray(environments) ||
     !environments.every((e) => typeof e === 'string' && e.trim())
   )
-    throw new Error('平台或适用环境配置有误。')
+    throw new MessageError('error.envPlatform')
   return {
     platforms: platformOptions.filter((v) => platforms.includes(v)),
     environments: environments.map((e) => e.trim()),
@@ -104,14 +105,14 @@ export function serializeCase(
     !Array.isArray(tags) ||
     !tags.every((v) => typeof v === 'string' && v.trim())
   )
-    throw new Error('请检查用例标题和标签。')
+    throw new MessageError('error.titleTags')
   if (
     fields.platforms !== undefined &&
     (!Array.isArray(fields.platforms) ||
       !fields.platforms.length ||
       fields.platforms.some((p) => p !== 'pc' && p !== 'mb'))
   )
-    throw new Error('请至少选择一个有效的适用平台。')
+    throw new MessageError('error.platformChoice')
   const previous = source === null ? null : readCase(path, source)
   const doc = source === null ? parseDocument('{}') : split(source).doc
   if (!previous) {
@@ -153,7 +154,7 @@ export function serializeCase(
   if (fields.jiraId !== undefined) {
     const key = fields.jiraId
     if (typeof key !== 'string' || (key && !jiraPattern.test(key)))
-      throw new Error('Jira 编号无效。')
+      throw new MessageError('error.issueKey')
     if (key) doc.set('jiraId', key)
     else doc.delete('jiraId')
     if (previous?.jira && previous.jira !== key) {
@@ -206,7 +207,7 @@ export function redirectReference(
   if (refs == null) return source
   const keys = doc.toJS({ maxAliasCount: 20 })[field]
   if (!Array.isArray(keys) || keys.some((k) => typeof k !== 'string'))
-    throw new Error(field + ' 格式有误。')
+    throw new MessageError('error.formatField', { value: field })
   if (!keys.some((key) => oldKeys.has(key))) return source
   const next = newKey
     ? [...new Set(keys.map((key) => (oldKeys.has(key) ? newKey : key)))]

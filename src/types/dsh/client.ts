@@ -4,6 +4,7 @@ import type {
   SessionStateRequest,
 } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { ISession } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { TYPERT_REMOTE } from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type {
   WorkspaceDirectoryEntry,
   WorkspaceDirectoryListing,
@@ -49,7 +50,29 @@ export interface DirectorySlot {
   ): ReactNode
 }
 
+// Follow the SDK's decoded browser result and keep older binary responses readable.
+type WorkspaceBytesReply = ReturnType<
+  (typeof TYPERT_REMOTE.methods)['workspaceFiles/readBytes']['invoke']
+>
+type LegacyWorkspaceBytes = Omit<WorkspaceFileBytes, 'data'> & {
+  readonly data: Uint8Array<ArrayBuffer> | ArrayBuffer
+}
+
+export interface LocaleService {
+  register(
+    namespace: string,
+    dictionaries: Record<string, Record<string, string>>,
+  ): () => void
+  bind(
+    namespace: string,
+  ): (key: string, params?: Record<string, unknown>) => string
+  getSnapshot(): { active: string }
+  subscribe(listener: () => void): () => void
+}
+
 export interface ClientContext {
+  locale: LocaleService
+  effect(setup: () => () => void, label: string): void
   fileUpload: Pick<FileUploadService, 'upload'>
   layout: { selectPanel(id: string): void }
   workspaces: {
@@ -91,7 +114,7 @@ export interface ClientContext {
         id: string,
         location: WorkspaceLocation,
         options: WorkspaceByteReadOptions,
-      ): Reply<WorkspaceFileBytes<Uint8Array<ArrayBuffer>>>
+      ): WorkspaceBytesReply | Reply<LegacyWorkspaceBytes>
       changes?(
         id: string,
         location: WorkspaceLocation,

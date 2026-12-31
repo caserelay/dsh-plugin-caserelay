@@ -1,7 +1,7 @@
 .caserelay-panel .platform-picker,
 .caserelay-panel :is(.case-stage, .generation-row) > [role="tablist"] {
   box-sizing: border-box;
-  width: min(100%, 200px);
+  width: min(100%, var(--case-option-width, 200px));
 }
 
 .caserelay-panel .platform-picker {

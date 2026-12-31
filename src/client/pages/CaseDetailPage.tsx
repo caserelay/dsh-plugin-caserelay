@@ -1,9 +1,10 @@
+import { useTranslation } from '@/client/i18n'
 import { CaseMarkdown } from '@/client/components/CaseMarkdown'
 import { RuleList } from '@/client/components/RulePicker'
 import { RunOptions } from '@/client/components/RunOptions'
 import { CaseReferences } from '@/client/components/CaseReferences'
 import { CaseReports } from '@/client/components/CaseReports'
-import { stageLabels, stageOf } from '@/client/utils/caseFilters'
+import { stageOf } from '@/client/utils/caseFilters'
 import {
   Button,
   Tag,
@@ -14,6 +15,7 @@ import {
 import { useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { reportsForCase } from '@/shared/reports'
 import { complete, parseSteps } from '@/shared/steps'
+import { executionPlatforms } from '@/client/utils/batch'
 import { selectedEnvironment, targets } from '@/client/dsh/acceptance'
 import { CaseExecution } from '@/client/components/CaseExecution'
 import type { CaseDetailPageProps } from '@/types/ui/cases'
@@ -32,6 +34,7 @@ export function CaseDetailPage({
   related,
   open,
 }: CaseDetailPageProps) {
+  const t = useTranslation()
   const outline = parseSteps(item.body)
   const tags = [...new Set(item.tags)]
   const stage = stageOf(item.path)
@@ -73,19 +76,19 @@ export function CaseDetailPage({
         </Button>
         <div className="detail-breadcrumb">
           <span aria-hidden="true">/</span>
-          <span>{stageLabels[stage]}</span>
+          <span>{t(`stage.${stage}`)}</span>
           <span aria-hidden="true">/</span>
           <CaseReferences item={item} />
         </div>
         <div className="detail-actions">
           {session && history.length > 0 && (
             <Button size="sm" variant="outline" onClick={showLatest}>
-              查看最新报告
+              {t('case.latestReport')}
             </Button>
           )}
           {stage === 'jira' && (
             <Button size="sm" variant="outline" onClick={promote}>
-              转为回归
+              {t('case.promote')}
             </Button>
           )}
           <Button
@@ -94,7 +97,7 @@ export function CaseDetailPage({
             icon={<IconEditOutlineRegular />}
             onClick={edit}
           >
-            编辑用例
+            {t('case.edit')}
           </Button>
         </div>
       </header>
@@ -115,13 +118,14 @@ export function CaseDetailPage({
         ))}
         {item.createdAt && (
           <span>
-            创建于 <time dateTime={item.createdAt}>{item.createdAt}</time>
+            {t('case.created')}{' '}
+            <time dateTime={item.createdAt}>{item.createdAt}</time>
           </span>
         )}
       </div>
       {!!related.length && (
         <div className="detail-related">
-          <span>关联用例</span>
+          <span>{t('case.related')}</span>
           {related.map((other) => (
             <Button
               key={other.path}
@@ -129,21 +133,21 @@ export function CaseDetailPage({
               title={other.path}
               onClick={() => open(other.path)}
             >
-              {stageLabels[stageOf(other.path)]} ·{' '}
+              {t(`stage.${stageOf(other.path)}`)} ·{' '}
               {other.path.split('/').pop()?.slice(0, -3)} {other.title}
             </Button>
           ))}
         </div>
       )}
       <RuleList rules={item.resolvedRules} />
-      <section className="detail-run run-settings" aria-label="执行验收">
-        <h2>执行验收</h2>
+      <section className="detail-run run-settings" aria-label={t('case.run')}>
+        <h2>{t('case.run')}</h2>
         {item.ruleError ? (
-          <p role="alert">{item.ruleError}</p>
+          <p role="alert">{t.message(item.ruleError)}</p>
         ) : !outline || !complete(outline.steps) ? (
-          <p>请先补全一一对应的操作步骤和预期结果。</p>
+          <p>{t('case.incomplete')}</p>
         ) : !session || !queue ? (
-          <p>请打开会话后执行。</p>
+          <p>{t('case.openSession')}</p>
         ) : (
           <RunOptions
             environments={options}
@@ -156,18 +160,20 @@ export function CaseDetailPage({
             <CaseExecution
               queue={queue}
               session={session}
-              task={
-                env && {
-                  path: item.path,
-                  rules: item.resolvedRules,
-                  version: item.version,
-                  environment: env,
-                  platform,
-                  count: outline.steps.length,
-                  title: item.title,
-                  expected: outline.steps.map((s) => s.expected),
-                  actions: outline.steps.map((step) => step.action),
-                }
+              tasks={
+                env
+                  ? executionPlatforms(platform).map((target) => ({
+                      path: item.path,
+                      rules: item.resolvedRules,
+                      version: item.version,
+                      environment: env,
+                      platform: target,
+                      count: outline.steps.length,
+                      title: item.title,
+                      expected: outline.steps.map((s) => s.expected),
+                      actions: outline.steps.map((step) => step.action),
+                    }))
+                  : []
               }
             />
           </RunOptions>
@@ -187,17 +193,21 @@ export function CaseDetailPage({
                   }
                 >
                   <h2>
-                    {heading}
+                    {t.section(heading)}
                     {heading === '操作步骤' && (
-                      <span>共 {outline.steps.length} 步</span>
+                      <span>
+                        {t('common.steps', { count: outline.steps.length })}
+                      </span>
                     )}
                   </h2>
                   {heading === '操作步骤' ? (
                     outline.steps.map(({ action, expected }, i) => (
                       <div className="step-card" key={i}>
-                        <Tag tone="info">第 {i + 1} 步</Tag>
+                        <Tag tone="info">
+                          {t('steps.number', { step: i + 1 })}
+                        </Tag>
                         <CaseMarkdown text={action} />
-                        <b>预期结果</b>
+                        <b>{t('section.expected')}</b>
                         <CaseMarkdown text={expected} />
                       </div>
                     ))
@@ -218,14 +228,16 @@ export function CaseDetailPage({
         className="detail-reports"
         ref={historySection}
         tabIndex={-1}
-        aria-label="关联测试报告"
+        aria-label={t('case.reports')}
       >
         <h2>
-          关联测试报告
-          {history.length > 0 && <span>共 {history.length} 份</span>}
+          {t('case.reports')}
+          {history.length > 0 && (
+            <span>{t('common.reports', { count: history.length })}</span>
+          )}
         </h2>
         {!session || !snapshot ? (
-          <p>请打开项目会话后查看报告。</p>
+          <p>{t('case.reportsSession')}</p>
         ) : history.length ? (
           <CaseReports
             jobs={snapshot.jobs}
@@ -237,10 +249,10 @@ export function CaseDetailPage({
         ) : (
           <p role="status">
             {snapshot.loading
-              ? '正在读取报告…'
+              ? t('case.loadingReports')
               : snapshot.error
-                ? '报告可能未完整加载，请在任务中心点击「刷新任务」。'
-                : '暂无关联报告，执行用例后会自动显示。'}
+                ? t('case.reportError')
+                : t('case.noReports')}
           </p>
         )}
       </section>

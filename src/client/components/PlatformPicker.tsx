@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { Checkbox } from '@deepseek-ai/dsh-client-ui-primitives'
 import { platformOptions } from '@/shared/cases'
 
@@ -12,12 +13,19 @@ export function PlatformPicker({
   onChange,
   disabled,
 }: PlatformPickerProps) {
+  const t = useTranslation()
   return (
-    <div className="platform-picker" role="group" aria-label="适用平台">
+    <div
+      className="platform-picker"
+      role="group"
+      aria-label={t('case.platform')}
+    >
       {platformOptions.map((platform) => (
         <Checkbox
           key={platform}
-          label={platform === 'pc' ? '电脑端' : '移动端'}
+          label={
+            platform === 'pc' ? t('platform.desktop') : t('platform.mobile')
+          }
           checked={value.includes(platform)}
           disabled={disabled}
           onChange={(checked) =>
@@ -29,7 +37,7 @@ export function PlatformPicker({
           }
         />
       ))}
-      {!value.length && <span role="alert">请至少选择一个适用平台。</span>}
+      {!value.length && <span role="alert">{t('error.platformRequired')}</span>}
     </div>
   )
 }

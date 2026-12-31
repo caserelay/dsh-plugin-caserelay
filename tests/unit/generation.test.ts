@@ -1,3 +1,4 @@
+import { renderNotice } from '@/shared/messages'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -256,13 +257,13 @@ test('双端可分开生成，越界或改写原用例平台的草稿列入待�
     both.drafts.map((d) => d.fields.platforms),
     [['pc'], ['mb']],
   )
-  assert.match(both.questions.at(-1)!, /不能更改原用例/)
+  assert.match(renderNotice(both.questions.at(-1)!), /不能更改原用例/)
   const onlyMobile = parseProposal(reply([desktop, mobile]), id, [], ['mb'])
   assert.deepEqual(
     onlyMobile.drafts.map((d) => d.fields.title),
     [mobile.title],
   )
-  assert.match(onlyMobile.questions.at(-1)!, /超出本次所选范围/)
+  assert.match(renderNotice(onlyMobile.questions.at(-1)!), /超出本次所选范围/)
 })
 
 test('editable proposals preserve original identity, custom sections and metadata', () => {
@@ -340,6 +341,31 @@ test('draft tool only accepts the active generation request and valid inputs', a
     reply([{ ...row, steps: [{ action: '打开' }] }]),
   ])
     await assert.rejects(draftTool.execute(invalid, exec))
+})
+test('草稿回传保留不同执行编号的同源变体和缺失原因相同的待确认事项', async () => {
+  const variants = ['A-01/PC/默认', 'A-01/PC/折扣']
+  const cases = variants.map((key) => ({
+    title: '商品报价 ' + key,
+    summary: key + ' 核对商品详情页的报价',
+    preconditions: '确认开测窗口并复核版本',
+    steps: [{ action: '打开商品详情页', expected: '页面报价与对应样本一致' }],
+  }))
+  const questions = ['A-01/PC/赠品', 'A-01/PC/套装'].map(
+    (key, i) =>
+      '待补齐第 ' + (i + 2) + ' 行 ' + key + ' 缺少样本，请提供商品编号',
+  )
+  const payload = { runId: id, cases, questions }
+  assert.equal(await draftTool.execute(payload, context(request)), true)
+  const proposal = parseProposal(payload, id, [])
+  assert.deepEqual(
+    proposal.drafts.map(({ fields }) => fields.summary),
+    cases.map((item) => item.summary),
+  )
+  assert.deepEqual(proposal.questions, questions)
+  assert.deepEqual(parseProposal({ ...payload, cases: [] }, id, []), {
+    drafts: [],
+    questions,
+  })
 })
 test('drafts arrive by native or program tool results without a chat response', () => {
   for (const type of ['tool/result', 'tool/ptc-dispatch']) {

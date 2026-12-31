@@ -1,3 +1,4 @@
+import { type Notice } from '@/shared/messages'
 import type { caseStore } from '@/client/dsh/cases'
 
 export interface CaseTarget {
@@ -44,7 +45,7 @@ export interface SaveRuleRequest {
 
 export interface CaseItem extends CaseFields {
   resolvedRules?: RuleMap
-  ruleError?: string
+  ruleError?: Notice
   createdAt?: string
   lastUpdated?: number
   jiraUrl?: string

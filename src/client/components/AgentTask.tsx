@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { Screenshot } from '@/client/components/Screenshot'
 import { Disclosure } from '@/client/components/Disclosure'
 import { LiveSteps, StepGallery } from '@/client/components/StepEvidence'
@@ -11,20 +12,6 @@ import { evidencePath, probePrompt } from '@/client/dsh/probe'
 import { useProbe } from '@/client/hooks/useProbe'
 import type { ProbeStatus } from '@/types/execution'
 import type { AgentTaskProps, WaitNoticeProps } from '@/types/ui/execution'
-
-export const labels: Record<ProbeStatus, string> = {
-  sending: '正在发送',
-  queued: '等待执行',
-  running: '执行中',
-  loading: '读取截图',
-  passed: '通过',
-  blocked: '阻塞',
-  failed: '失败',
-  error: '执行异常',
-  cancelled: '已中断',
-  unknown: '待核实',
-  detached: '已停止等待',
-}
 
 export const indicator: Record<ProbeStatus, StateDotState> = {
   sending: 'ongoing',
@@ -41,6 +28,20 @@ export const indicator: Record<ProbeStatus, StateDotState> = {
 }
 
 export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
+  const t = useTranslation()
+  const labels: Record<ProbeStatus, string> = {
+    sending: t('status.sending'),
+    queued: t('status.waiting'),
+    running: t('status.running'),
+    loading: t('status.reading'),
+    passed: t('status.passed'),
+    blocked: t('status.blocked'),
+    failed: t('status.failed'),
+    error: t('status.error'),
+    cancelled: t('status.interrupted'),
+    unknown: t('status.unknown'),
+    detached: t('status.detached'),
+  }
   const {
     slow,
     detach,
@@ -57,14 +58,11 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
     <aside>
       {!task && (
         <>
-          <h2>浏览器实测（可选）</h2>
-          <p>
-            在当前会话中让 Agent 通过 Ego Lite 访问 TodoMVC
-            演示站，核对输入框占位文字并截图。
-          </p>
+          <h2>{t('probe.title')}</h2>
+          <p>{t('probe.description')}</p>
         </>
       )}
-      <Disclosure title="查看发送内容">
+      <Disclosure title={t('run.preview')}>
         {task ? (
           <PromptPreview task={task} runId={run?.id} />
         ) : (
@@ -78,15 +76,15 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
       >
         {task
           ? pending
-            ? '执行中…'
+            ? t('run.running')
             : result
-              ? '重新执行'
-              : '执行用例'
+              ? t('run.rerun')
+              : t('run.start')
           : pending
-            ? '检查中…'
+            ? t('common.checking')
             : result
-              ? '重新实测'
-              : '开始实测'}
+              ? t('probe.retry')
+              : t('probe.start')}
       </Button>
       {result && (
         <section className="check-result" aria-live="polite">
@@ -103,13 +101,13 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
             <b className="check-status">
               <StateDot state={indicator[result.status]} />
               {result.preconditionBlocked
-                ? '前置条件阻塞'
+                ? t('status.precondition')
                 : labels[result.status]}
             </b>
           )}
           {result.status === 'detached' && (
             <Button size="sm" onClick={reload}>
-              继续等待本次结果
+              {t('probe.wait')}
             </Button>
           )}
           {slow && <WaitNotice detach={detach} reload={reload} />}
@@ -120,18 +118,21 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
               session={session}
               id={run.id}
               available={available}
-              text={result.text}
+              text={result.notice ? t.message(result.notice) : result.text}
               preconditionBlocked={result.preconditionBlocked}
               cleanupIssue={result.cleanupIssue}
             />
           ) : (
-            result.text && !(task && pending) && <p>{result.text}</p>
+            (result.notice || result.text) &&
+            !(task && pending) && (
+              <p>{t.message(result.notice ?? result.text)}</p>
+            )
           )}
           {warning && (
             <>
-              <p role="alert">{warning}</p>
+              <p role="alert">{t.message(warning)}</p>
               <Button size="sm" onClick={reload}>
-                重新读取截图
+                {t('probe.reload')}
               </Button>
             </>
           )}
@@ -139,11 +140,13 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
             <figure>
               <Screenshot
                 src={preview}
-                alt={task ? '本次验收截图' : '本次 TodoMVC 输入框截图'}
+                alt={
+                  task ? t('probe.caseScreenshot') : t('probe.inputScreenshot')
+                }
               />
               <figcaption>
                 <a href={preview} download={run.id + '.png'}>
-                  下载截图
+                  {t('steps.download')}
                 </a>{' '}
                 · {evidencePath(run.id)}
               </figcaption>
@@ -156,17 +159,15 @@ export function AgentTask({ task, busy = false, session }: AgentTaskProps) {
 }
 
 export function WaitNotice({ detach, reload }: WaitNoticeProps) {
+  const t = useTranslation()
   return (
     <div>
-      <p>
-        已等待超过 5 分钟，仍在自动检查回执。停止等待不会取消 Agent
-        任务，批量执行将停止派发。
-      </p>
+      <p>{t('probe.timeout')}</p>
       <Button size="sm" variant="outline" onClick={reload}>
-        刷新结果
+        {t('probe.refresh')}
       </Button>
       <Button size="sm" onClick={detach}>
-        停止等待
+        {t('probe.stop')}
       </Button>
     </div>
   )

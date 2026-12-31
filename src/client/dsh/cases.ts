@@ -1,3 +1,4 @@
+import { errorNotice, msg, type Notice, MessageError } from '@/shared/messages'
 import {
   caseFile,
   jiraPattern,
@@ -6,7 +7,7 @@ import {
   validFolder,
 } from '@/shared/cases'
 import {
-  insideWorkspace,
+  readWorkspaceBytes,
   workspaceLocation,
   runProjectCommand,
 } from '@/client/dsh/project'
@@ -29,10 +30,10 @@ export function caseStore(
   const files = ctx.remote.workspaceFiles
   async function load(folder?: string) {
     const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd
-    if (!root) throw new Error('请重新打开工作区。')
+    if (!root) throw new MessageError('error.reopen')
     const paths: string[] = []
     const folders: string[] = []
-    const errors: string[] = []
+    const errors: Notice[] = []
     async function visit(folder: string, levels: RegExp[]) {
       const path = 'docs/cases/' + folder
       if (folder.startsWith('regression/')) folders.push(folder)
@@ -52,7 +53,7 @@ export function caseStore(
       }
     }
     if (folder !== undefined) {
-      if (!validFolder(folder)) throw new Error('用例目录无效。')
+      if (!validFolder(folder)) throw new MessageError('error.caseDir')
       await visit(folder, [])
     } else {
       await visit('jira', [jiraPattern])
@@ -60,7 +61,7 @@ export function caseStore(
     }
     const items: CaseItem[] = []
     const library: RuleFile[] = []
-    const ruleErrors: string[] = []
+    const ruleErrors: Notice[] = []
     async function list(path: string) {
       const result = await files.list(id, workspaceLocation(root!, path))
       if (!result.ok) {
@@ -68,7 +69,7 @@ export function caseStore(
         throw new Error(result.error.message)
       }
       if (result.value.path !== path || result.value.truncated)
-        throw new Error('无法完整读取 ' + path)
+        throw new MessageError('error.partialRead', { value: path })
       return result.value.entries
     }
     const rulePaths: string[] = []
@@ -76,17 +77,13 @@ export function caseStore(
       for (const group of await list('docs/rules')) {
         if (group.type !== 'directory') continue
         if (!validGroup(group.name)) {
-          ruleErrors.push('无效规则分组：' + group.name)
+          ruleErrors.push(msg('error.groupName', { value: group.name }))
           continue
         }
         for (const entry of await list('docs/rules/' + group.name)) {
           if (entry.type === 'directory') {
             ruleErrors.push(
-              '请将 ' +
-                group.name +
-                '/' +
-                entry.name +
-                ' 下的规则迁移到 分组/RULE-0001.md，并更新用例的 rules。',
+              msg('error.legacyRule', { value: group.name + '/' + entry.name }),
             )
             continue
           }
@@ -96,23 +93,14 @@ export function caseStore(
         }
       }
     } catch (e) {
-      ruleErrors.push(e instanceof Error ? e.message : '无法读取规则库。')
+      ruleErrors.push(errorNotice(e, 'error.rulesLibrary'))
     }
     const fetchRule = async (key: string) => {
       try {
-        if (!validRuleKey(key)) throw new Error('请使用 RULE-0001.md 格式')
+        if (!validRuleKey(key)) throw new MessageError('error.rulePattern')
         const path = rulePath(key)
-        const reply = await files.readBytes(
-          id,
-          workspaceLocation(root, path),
-          {},
-        )
-        if (
-          !reply.ok ||
-          !reply.value.eof ||
-          !insideWorkspace(root, reply.value.absolutePath, path)
-        )
-          throw new Error('无法完整读取业务规则。')
+        const reply = await readWorkspaceBytes(files, id, root, path)
+        if (!reply.ok) throw new MessageError('error.readAllRules')
         const source = new TextDecoder('utf8', {
           fatal: true,
           ignoreBOM: true,
@@ -120,7 +108,10 @@ export function caseStore(
         library.push({ key, source, ...readRule(source) })
       } catch (e) {
         ruleErrors.push(
-          key + ' · ' + (e instanceof Error ? e.message : '规则读取失败'),
+          msg('notice.context', {
+            context: key,
+            reason: errorNotice(e, 'error.readRule'),
+          }),
         )
       }
     }
@@ -132,17 +123,8 @@ export function caseStore(
     async function read(path: string) {
       try {
         const relative = 'docs/cases/' + path
-        const reply = await files.readBytes(
-          id,
-          workspaceLocation(root, relative),
-          {},
-        )
-        if (
-          !reply.ok ||
-          !reply.value.eof ||
-          !insideWorkspace(root!, reply.value.absolutePath, relative)
-        )
-          throw new Error('文件不完整或路径异常。')
+        const reply = await readWorkspaceBytes(files, id, root, relative)
+        if (!reply.ok) throw new MessageError('error.incompletePath')
         const source = new TextDecoder('utf-8', {
           fatal: true,
           ignoreBOM: true,
@@ -152,11 +134,13 @@ export function caseStore(
         try {
           item.resolvedRules = resolveRules(item.rules ?? [], library)
         } catch (e) {
-          item.ruleError = e instanceof Error ? e.message : '无法读取规则。'
+          item.ruleError = errorNotice(e, 'error.rule')
         }
         items.push(item)
       } catch (e) {
-        errors.push(path + ' ' + (e instanceof Error ? e.message : '无法读取'))
+        errors.push(
+          msg('notice.path', { path, reason: errorNotice(e, 'error.reading') }),
+        )
       }
     }
     for (let i = 0; i < paths.length; i += 6)
@@ -177,7 +161,7 @@ export function caseStore(
     item?: CaseItem,
     copy = false,
   ) {
-    if (active() !== id) throw new Error('工作区已切换。')
+    if (active() !== id) throw new MessageError('error.workspaceChanged')
     const input: SaveCaseRequest = {
       folder,
       fields,
@@ -186,25 +170,20 @@ export function caseStore(
       file: item?.path.split('/').pop(),
       source: item?.source ?? null,
     }
-    const reply = await ctx.remote.commands.execute(
+    const file = await runProjectCommand(
+      ctx,
       id,
-      '/caserelay save-case ' + JSON.stringify(input),
-      [],
+      'save-case ' + JSON.stringify(input),
     )
-    if (!reply.ok) throw new Error(reply.error.message)
-    const result = reply.value?.result
-    if (result?.kind !== 'success')
-      throw new Error(result?.text || '保存失败。')
-    if (!result.text || !caseFile.test(result.text))
-      throw new Error('无法确认已保存的用例编号，请重新读取列表。')
-    return result.text
+    if (!file || !caseFile.test(file)) throw new MessageError('error.savedId')
+    return file
   }
   async function saveRule(input: SaveRuleRequest) {
-    if (active() !== id) throw new Error('工作区已切换。')
+    if (active() !== id) throw new MessageError('error.workspaceChanged')
     await runProjectCommand(ctx, id, 'save-rule ' + JSON.stringify(input))
   }
   async function remove(target: CaseItem | CaseItem[]) {
-    if (active() !== id) throw new Error('工作区已切换。')
+    if (active() !== id) throw new MessageError('error.workspaceChanged')
     const items = Array.isArray(target) ? target : [target]
     const refs = items.map(({ path, source }) => ({ path, source }))
     await runProjectCommand(ctx, id, 'delete-case ' + JSON.stringify(refs))

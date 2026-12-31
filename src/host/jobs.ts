@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import {
   lstat,
   mkdir,
@@ -38,7 +39,7 @@ import {
 import type { Receipt } from '@/types/execution'
 
 async function location(root: string, folder: string, id: string) {
-  if (!reportId.test(id)) throw new Error('无效的任务编号。')
+  if (!reportId.test(id)) throw new MessageError('error.invalidTask')
   let dir = root
   for (const name of folder.split('/')) {
     dir = join(dir, name)
@@ -46,7 +47,7 @@ async function location(root: string, folder: string, id: string) {
       if (e.code !== 'EEXIST') throw e
     })
     if (!(await lstat(dir)).isDirectory())
-      throw new Error('任务目录不能是符号链接。')
+      throw new MessageError('error.taskSymlink')
   }
   return join(dir, id + '.json')
 }
@@ -56,13 +57,13 @@ async function load(file: string) {
   })
   if (!stat) return
   if (!stat.isFile() || stat.size > 4 * 1024 * 1024)
-    throw new Error('任务文件无效。')
+    throw new MessageError('error.taskFile')
   return parseJob(JSON.parse(await readFile(file, 'utf8')))
 }
 
 export async function readJob(root: string, id: string) {
   const job = await load(await location(root, jobsFolder, id))
-  if (job && job.id !== id) throw new Error('任务编号不一致。')
+  if (job && job.id !== id) throw new MessageError('error.taskMismatch')
   const parent = job?.rows[0].retest?.batch
   if (
     job &&
@@ -110,8 +111,7 @@ export async function assertNotRunning(
             (reports.has(row.retest.original) ||
               reports.has(row.retest.previous)))),
     )
-    if (active)
-      throw new Error(`仍有任务使用 ${active.path}，请先完成或终止任务。`)
+    if (active) throw new MessageError('error.busy', { path: active.path })
   }
 }
 
@@ -126,11 +126,11 @@ export async function saveJob(root: string, value: unknown) {
       reportId.test(parent) &&
       !(await projectFile(root, jobsFolder + '/' + parent + '.json'))?.stat
     )
-      throw new Error('原任务已删除，请刷新后重新选择报告。')
+      throw new MessageError('error.originalGone')
     if (job.rerunOf) {
       const source = await readJob(root, job.rerunOf)
       if (source?.id !== job.rerunOf)
-        throw new Error('未找到重新执行的原任务。')
+        throw new MessageError('error.rerunMissing')
       const row = job.rows[0]
       const previous = row.retest!.previous
       const original = source.rows.find((item) => item.run?.id === previous)
@@ -162,7 +162,7 @@ export async function saveJob(root: string, value: unknown) {
         !sameTarget(jobTask(job, row.task!), prior.task) ||
         jobPrompt(job) !== jobPrompt(source)
       )
-        throw new Error('重新执行的用例、环境或执行要求与上次不一致。')
+        throw new MessageError('error.rerunChanged')
     } else if (job.rows[0].retest && isArchiveBatch(job.rows[0].retest.batch)) {
       const [env, batch] = job.rows[0].retest.batch.split('@')
       for (const row of runnable(job)) {
@@ -184,15 +184,15 @@ export async function saveJob(root: string, value: unknown) {
               .update(source.replaceAll('\r\n', '\n'))
               .digest('hex') !== original.caseRevision)
         )
-          throw new Error('原报告或用例已变化，请重新发起验收。')
+          throw new MessageError('error.originalChanged')
         const rules = jobTask(job, row.task!).rules
         if (job.reuseRules) {
           if (!sameRules(original.snapshots, rules))
-            throw new Error('复测规则与原报告不一致。')
+            throw new MessageError('error.rulesMismatch')
         } else
           for (const [key, rule] of Object.entries(rules ?? {})) {
             if (!sameRule(rule, await loadRule(root, key)))
-              throw new Error('业务规则已变化。')
+              throw new MessageError('error.rulesChanged')
           }
       }
     } else if (job.reuseRules) {
@@ -211,19 +211,19 @@ export async function saveJob(root: string, value: unknown) {
             jobTask(job, row.task!).rules,
           )
         )
-          throw new Error('复测规则与原任务快照不一致。')
+          throw new MessageError('error.snapshot')
       }
     } else
       for (const [key, rule] of Object.entries(job.rules ?? {})) {
         if (!sameRule(rule, await loadRule(root, key)))
-          throw new Error(rulePath(key) + ' 已变化，请重新读取后制定新计划。')
+          throw new MessageError('error.newPlan', { value: rulePath(key) })
       }
   }
   const file = await location(root, jobsFolder, job.id)
   const json = JSON.stringify(job)
   if (Buffer.byteLength(json) > 4 * 1024 * 1024)
-    throw new Error('执行计划过大，请分批执行。')
-  if (writers.has(file)) throw new Error('任务正在更新，请刷新任务。')
+    throw new MessageError('error.planSize')
+  if (writers.has(file)) throw new MessageError('error.updating')
   writers.add(file)
   try {
     const previous = await readJob(root, job.id)
@@ -245,7 +245,7 @@ export async function saveJob(root: string, value: unknown) {
           (['stopped', 'finished'].includes(previous.state) &&
             job.state !== previous.state)))
     )
-      throw new Error('任务已在其他窗口变更，请刷新任务。')
+      throw new MessageError('error.changedWindow')
     const temp = file + '.' + randomUUID() + '.tmp'
     try {
       await writeFile(temp, json, { mode: 0o600, flag: 'wx' })
@@ -272,11 +272,11 @@ export async function storeReceipt(
     job.id !== jobId ||
     !job.rows.some((row) => row.run?.id === receipt.runId)
   )
-    throw new Error('未找到对应的执行记录。')
+    throw new MessageError('error.noRun')
   const file = await location(root, receiptsFolder, receipt.runId)
   const json = JSON.stringify(receipt)
   if (Buffer.byteLength(json) > 768 * 1024)
-    throw new Error('回执过大，请精简步骤说明。')
+    throw new MessageError('error.resultSize')
   try {
     await writeFile(file, json, { flag: 'wx', mode: 0o600 })
   } catch (e) {
@@ -287,6 +287,6 @@ export async function storeReceipt(
       info.size > 768 * 1024 ||
       (await readFile(file, 'utf8')) !== json
     )
-      throw new Error('本次任务已收到不同的回执。', { cause: e })
+      throw new MessageError('error.resultConflict', undefined, { cause: e })
   }
 }

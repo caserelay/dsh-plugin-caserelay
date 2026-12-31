@@ -1,7 +1,8 @@
+import { msg, type Notice, MessageError } from '@/shared/messages'
 import { jobsFolder, parseJob, receiptsFolder } from '@/shared/jobs'
 import { reportId } from '@/shared/reports'
 import {
-  insideWorkspace,
+  readWorkspaceBytes,
   runProjectCommand,
   workspaceLocation,
 } from '@/client/dsh/project'
@@ -15,23 +16,18 @@ export function jobStore(
 ) {
   const files = ctx.remote.workspaceFiles
   async function read(folder: string, id: string) {
-    if (!reportId.test(id)) throw new Error('无效任务编号。')
+    if (!reportId.test(id)) throw new MessageError('error.taskId')
     const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
     const path = folder + '/' + id + '.json'
-    const reply = await files.readBytes(
+    const reply = await readWorkspaceBytes(
+      files,
       sessionId,
-      workspaceLocation(root, path),
-      {},
+      root,
+      path,
+      4 * 1024 * 1024,
     )
     if (!reply.ok && reply.error.code === 'workspace-file/not-found') return
-    if (
-      !reply.ok ||
-      !root ||
-      !reply.value.eof ||
-      reply.value.data.length > 4194304 ||
-      !insideWorkspace(root, reply.value.absolutePath, path)
-    )
-      throw new Error('无法读取 ' + path)
+    if (!reply.ok) throw new MessageError('error.pathRead', { value: path })
     return JSON.parse(new TextDecoder().decode(reply.value.data))
   }
   return {
@@ -42,11 +38,11 @@ export function jobStore(
         workspaceLocation(root, jobsFolder),
       )
       const jobs: Job[] = []
-      const errors: string[] = []
+      const errors: Notice[] = []
       if (!list.ok && list.error.code === 'workspace-file/not-found')
         return { jobs, errors }
       if (!list.ok || list.value.path !== jobsFolder || list.value.truncated)
-        throw new Error('无法完整读取任务目录。')
+        throw new MessageError('error.readTasks')
       for (const entry of list.value.entries) {
         const id = entry.name.slice(0, -5)
         if (
@@ -60,13 +56,13 @@ export function jobStore(
           if (job.id !== id) throw new Error()
           jobs.push(job)
         } catch {
-          errors.push('无法读取任务 ' + id.slice(0, 8))
+          errors.push(msg('error.taskRead', { value: id.slice(0, 8) }))
         }
       }
       return { jobs: jobs.sort((a, b) => b.created - a.created), errors }
     },
     async remove(target: Job | Job[]) {
-      if (!isCurrent()) throw new Error('工作区已切换，请刷新后重试。')
+      if (!isCurrent()) throw new MessageError('error.workspaceRetry')
       const jobs = Array.isArray(target) ? target : [target]
       const refs = jobs.map(({ id, revision }) => ({ id, revision }))
       await runProjectCommand(

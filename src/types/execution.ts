@@ -1,3 +1,4 @@
+import { type Notice } from '@/shared/messages'
 import type { dependencyStore } from '@/client/dsh/dependencies'
 import type { jobStore } from '@/client/dsh/jobs'
 import type { RuleMap } from '@/types/cases'
@@ -27,6 +28,7 @@ export interface ExecutionNotes {
 }
 
 export type ProbeResult = ExecutionNotes & {
+  notice?: Notice
   status:
     | 'running'
     | 'passed'
@@ -51,6 +53,7 @@ export interface ProbeRun {
 }
 
 export interface ProbeState extends ExecutionNotes {
+  notice?: Notice
   status: ProbeStatus
   text: string
 }

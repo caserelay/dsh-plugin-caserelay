@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import { CreateProjectForm } from '@/client/pages/WelcomePage/CreateProjectForm'
@@ -9,10 +11,11 @@ export function WelcomePage({
   finish,
   renderFactorySlot,
 }: WelcomePageProps) {
+  const t = useTranslation()
   const [mode, setMode] = useState<'home' | 'create' | 'open'>('home')
   const [path, setPath] = useState(current?.site ? '' : current?.root || '')
   const [picking, setPicking] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const [busy, setBusy] = useState(false)
   async function perform(action: () => Promise<void>) {
     if (busy) return
@@ -21,7 +24,7 @@ export function WelcomePage({
     try {
       await action()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '打开项目失败，请重试。')
+      setError(errorNotice(e, 'error.openProject'))
     } finally {
       setBusy(false)
     }
@@ -50,8 +53,10 @@ export function WelcomePage({
           {
             fallback: (
               <div role="alert">
-                当前 DSH 未提供目录选择器，请检查工作区访问权限。
-                <Button onClick={() => setPicking(false)}>返回</Button>
+                {t('project.noPicker')}
+                <Button onClick={() => setPicking(false)}>
+                  {t('common.back')}
+                </Button>
               </div>
             ),
           },
@@ -59,12 +64,12 @@ export function WelcomePage({
       <section className="welcome">
         {mode === 'home' ? (
           <>
-            <h1>开始使用 CaseRelay</h1>
-            <p>创建或打开本地项目，也可以先用示例熟悉用例管理和验收流程。</p>
+            <h1>{t('project.welcome')}</h1>
+            <p>{t('project.start')}</p>
             <div className="choice">
               <div>
-                <h2>创建测试项目</h2>
-                <p>填写项目名称和测试网址，开始编写用例。</p>
+                <h2>{t('project.createTest')}</h2>
+                <p>{t('project.createHint')}</p>
               </div>
               <Button
                 variant="primary"
@@ -74,13 +79,13 @@ export function WelcomePage({
                   setMode('create')
                 }}
               >
-                创建项目
+                {t('project.create')}
               </Button>
             </div>
             <div className="choice">
               <div>
-                <h2>打开已有项目</h2>
-                <p>从本机或 DSH 工作区读取环境和用例。</p>
+                <h2>{t('project.openExisting')}</h2>
+                <p>{t('project.openHint')}</p>
               </div>
               <Button
                 variant="outline"
@@ -90,16 +95,20 @@ export function WelcomePage({
                   setMode('open')
                 }}
               >
-                打开项目
+                {t('project.open')}
               </Button>
             </div>
             <div className="choice demo">
               <div>
                 <h2>
-                  TodoMVC 示例 <Tag tone="info">21 条用例</Tag>
+                  {t('project.demo')}{' '}
+                  <Tag tone="info">{t('project.demoCount')}</Tag>
                 </h2>
-                <p>包含新增、编辑和筛选待办等场景。再次打开会保留修改。</p>
-                <small>保存位置 · {actions.demoLocation(current?.root)}</small>
+                <p>{t('project.demoHint')}</p>
+                <small>
+                  {t('project.location')}{' '}
+                  {t.message(actions.demoLocation(current?.root))}
+                </small>
               </div>
               <Button
                 variant="outline"
@@ -108,14 +117,18 @@ export function WelcomePage({
                   perform(async () => finish(await actions.demo(current?.root)))
                 }
               >
-                一键体验
+                {t('project.try')}
               </Button>
             </div>
           </>
         ) : (
           <>
             <header>
-              <h2>{mode === 'create' ? '创建测试项目' : '打开已有项目'}</h2>
+              <h2>
+                {mode === 'create'
+                  ? t('project.createTest')
+                  : t('project.openExisting')}
+              </h2>
               <Button
                 disabled={busy}
                 onClick={() => {
@@ -124,13 +137,13 @@ export function WelcomePage({
                   setError('')
                 }}
               >
-                返回
+                {t('common.back')}
               </Button>
             </header>
             <p>
               {mode === 'create'
-                ? '请选择保存位置，建议使用空文件夹。'
-                : '请选择包含 config/env 的项目根目录。'}
+                ? t('project.folderHint')
+                : t('project.rootHint')}
             </p>
             {mode === 'create' && path && <p className="path">{path}</p>}
             <Button
@@ -141,7 +154,7 @@ export function WelcomePage({
                 setPicking(true)
               }}
             >
-              选择文件夹
+              {t('project.choose')}
             </Button>
             {mode === 'create' && path && (
               <CreateProjectForm
@@ -166,14 +179,14 @@ export function WelcomePage({
                     <p>{w.path}</p>
                   </div>
                   <Button disabled={busy} onClick={() => choose(w.path)}>
-                    打开
+                    {t('common.open')}
                   </Button>
                 </div>
               ))}
           </>
         )}
-        {busy && <p role="status">正在准备项目…</p>}
-        {error && <p role="alert">{error}</p>}
+        {busy && <p role="status">{t('project.preparing')}</p>}
+        {error && <p role="alert">{t.message(error)}</p>}
       </section>
     </>
   )

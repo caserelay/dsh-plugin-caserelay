@@ -1,3 +1,4 @@
+import { msg, MessageError } from '@/shared/messages'
 import { demoFolder } from '@/shared/demo'
 import { requestProject, runProjectCommand } from '@/client/dsh/project'
 import type { ClientContext, Workspace } from '@/types/dsh/client'
@@ -21,8 +22,7 @@ export function workspaceActions(ctx: ClientContext) {
     const workspace = await ctx.workspaces.create({ path })
     return connect(workspace, async (id) => {
       const project = await requestProject(ctx, id, command)
-      if (!project.site)
-        throw new Error('未找到项目。请选择包含 config/env 的项目根目录。')
+      if (!project.site) throw new MessageError('error.noProject')
       ctx.uiWorkspace.openSession(id)
       ctx.layout.selectPanel('caserelay')
       return project
@@ -32,7 +32,10 @@ export function workspaceActions(ctx: ClientContext) {
     recent().find((w) => /[\\/]default-workspace$/.test(w.path))
   function demoLocation(current?: string) {
     const root = defaultWorkspace()?.path ?? current
-    if (!root) return '默认工作区 / ' + demoFolder
+    if (!root) return msg('notice.demo', { folder: demoFolder })
+    return demoPath(root)
+  }
+  function demoPath(root: string) {
     const sep = root.includes('\\') ? '\\' : '/'
     const folder = root.replace(/[\\/]$/, '')
     return folder.endsWith(sep + demoFolder)
@@ -45,8 +48,8 @@ export function workspaceActions(ctx: ClientContext) {
       (current
         ? await ctx.workspaces.create({ path: current })
         : await ctx.workspaces.initializeDefault())
-    if (!base) throw new Error('请先在 DSH 中选择一个本地工作区，再体验示例。')
-    const target = demoLocation(base.path)
+    if (!base) throw new MessageError('error.sample')
+    const target = demoPath(base.path)
     if (target === base.path) return open(target)
     await connect(base, (id) => runProjectCommand(ctx, id, 'demo'))
     return open(target)

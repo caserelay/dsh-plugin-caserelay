@@ -1,18 +1,18 @@
+import { originalText } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
+import { GenerateButton } from './GenerateButton'
 import { CaseListItem } from '@/client/pages/CaseListPage/CaseListItem'
 import { CaseStageList } from '@/client/pages/CaseListPage/CaseStageList'
-import {
-  catalogCases,
-  filterCases,
-  stageLabels,
-} from '@/client/utils/caseFilters'
+import { catalogCases, filterCases } from '@/client/utils/caseFilters'
 import { platformOptions } from '@/shared/cases'
 import { Disclosure } from '@/client/components/Disclosure'
 import { DeleteButton } from '@/client/components/DeleteButton'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
-import { paths, detailRoute } from '@/client/router/routes'
-import { createGroupLookup, toggleCases } from '@/client/utils/batch'
+import { detailRoute } from '@/client/router/routes'
+import { createGroupLookup, errorPath, toggleCases } from '@/client/utils/batch'
 import { Pagination, PageSummary } from '@/client/components/Pagination'
 import { paginate } from '@/client/utils/pagination'
+import { ListEmptyState } from '@/client/components/ListEmptyState'
 import { FilterMenu } from '@/client/components/FilterMenu'
 import {
   Checkbox,
@@ -26,16 +26,13 @@ import { useState, useEffect, useMemo } from 'react'
 import type { CaseListPageProps } from '@/types/ui/cases'
 import type { CaseItem } from '@/types/cases'
 
-const stageFilters = Object.entries(stageLabels).map(([id, label]) => ({
-  id,
-  label,
-}))
 const platformFilters = platformOptions.map((id) => ({
   id,
   label: id.toUpperCase(),
 }))
 
 export function CaseListPage({
+  session,
   stage,
   items,
   errors,
@@ -46,6 +43,17 @@ export function CaseListPage({
   scrollToTop,
   resetVersion,
 }: CaseListPageProps) {
+  const t = useTranslation()
+  const emptyDescriptions = {
+    cases: t('cases.emptyHint'),
+    jira: t('cases.jiraHint'),
+    regression: t('cases.regressionHint'),
+  }
+
+  const stageFilters = (['jira', 'regression'] as const).map((id) => ({
+    id,
+    label: t(`stage.${id}`),
+  }))
   const { navigate, openBatch } = useProjectRouter()
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
@@ -79,7 +87,8 @@ export function CaseListPage({
   const ordered = useMemo(() => catalogCases(items, stage), [items, stage])
   const visibleErrors = stage
     ? errors.filter(
-        (e) => !e.startsWith(stage === 'jira' ? 'regression/' : 'jira/'),
+        (e) =>
+          !errorPath(e).startsWith(stage === 'jira' ? 'regression/' : 'jira/'),
       )
     : errors
   const { matches, categoryOptions, tagOptions } = filterCases(ordered, {
@@ -90,7 +99,12 @@ export function CaseListPage({
     tags,
   })
   const { page, pages, rows, first, last } = paginate(matches, requested, size)
-  const navigation = { label: '用例', page, pages, change: changePage }
+  const navigation = {
+    label: t('common.case'),
+    page,
+    pages,
+    change: changePage,
+  }
   const groupStage = stage ?? 'jira'
   const findGroup = useMemo(
     () => createGroupLookup(items, errors, groupStage),
@@ -105,26 +119,32 @@ export function CaseListPage({
     stages.length ||
     platforms.length,
   )
+  const hasCases = ordered.length > 0
+  const empty = !loading && !hasCases && !visibleErrors.length
+
   function renderGroupAction(key: string, visible?: number) {
     const group = findGroup(key)
     if (!group) return null
-    const action = groupStage === 'jira' ? '执行整单' : '执行整组'
-    const title = action + ' ' + group.key
+    const action = groupStage === 'jira' ? 'run.issueAction' : 'run.groupAction'
+    const title = originalText(action) + ' ' + group.key
     const total = group.cases.length
-    const label = title + '（' + total + '）'
+    const actionLabel = t(action)
+    const label = t('common.count', {
+      label: actionLabel + ' ' + group.key,
+      count: total,
+    })
+    const grouped = visible !== undefined
     return (
       <>
-        {visible !== undefined && !group.incomplete && (
-          <span>
-            {visible < total ? `本页 ${visible} / ${total} 条` : `${total} 条`}
-          </span>
+        {grouped && visible < total && !group.incomplete && (
+          <span>{t('cases.here', { count: visible })}</span>
         )}
         {group.incomplete && (
-          <span className="group-warning">有用例读取异常，请先修复。</span>
+          <span className="group-warning">{t('cases.readError')}</span>
         )}
         <Button
           size="sm"
-          variant={visible === undefined ? 'primary' : 'outline'}
+          variant={grouped ? 'outline' : 'primary'}
           icon={<IconPlayOutlineRegular />}
           aria-label={label}
           disabled={group.incomplete}
@@ -137,7 +157,12 @@ export function CaseListPage({
             })
           }
         >
-          {visible === undefined ? label : action}
+          {grouped ? actionLabel : label}
+          {grouped && !group.incomplete && (
+            <span className="group-total">
+              {t('common.items', { count: total })}
+            </span>
+          )}
         </Button>
       </>
     )
@@ -167,95 +192,105 @@ export function CaseListPage({
   return (
     <section className="case-library">
       <header className="case-toolbar">
-        <h1>{stage ? stageLabels[stage] + '用例' : '全部用例'}</h1>
-        <Button
-          variant="primary"
-          className="new-case"
-          icon={<IconPlusOutlineRegular />}
-          onClick={() => edit('new')}
-        >
-          新建用例
-        </Button>
-        <Button variant="outline" onClick={() => navigate(paths.generate)}>
-          AI 生成用例
-        </Button>
+        <h1>
+          {t(
+            stage === 'jira'
+              ? 'cases.jira'
+              : stage === 'regression'
+                ? 'cases.regression'
+                : 'nav.all',
+          )}
+        </h1>
+        {!empty && (
+          <Button
+            variant="primary"
+            className="new-case"
+            icon={<IconPlusOutlineRegular />}
+            onClick={() => edit('new')}
+          >
+            {t('nav.new')}
+          </Button>
+        )}
+        <GenerateButton session={session} />
       </header>
-      <div className="case-tools" data-stage={stage}>
-        <div className="filters">
-          {!stage && (
+      {hasCases && (
+        <div className="case-tools" data-stage={stage}>
+          <div className="filters">
+            {!stage && (
+              <FilterMenu
+                multiple
+                label={t('case.stage')}
+                options={stageFilters}
+                value={stages}
+                onChange={(v) => {
+                  setStages(v)
+                  setPage(1)
+                }}
+              />
+            )}
             <FilterMenu
               multiple
-              label="测试阶段"
-              options={stageFilters}
-              value={stages}
+              label={t('case.platform')}
+              options={platformFilters}
+              value={platforms}
               onChange={(v) => {
-                setStages(v)
+                setPlatforms(v)
                 setPage(1)
               }}
             />
-          )}
-          <FilterMenu
-            multiple
-            label="适用平台"
-            options={platformFilters}
-            value={platforms}
-            onChange={(v) => {
-              setPlatforms(v)
-              setPage(1)
-            }}
-          />
-          <FilterMenu
-            multiple
-            label="分类"
-            placeholder="选择分类"
-            options={categoryOptions}
-            value={categories}
-            onChange={(v) => {
-              setCategories(v)
-              setPage(1)
-            }}
-          />
-          <FilterMenu
-            multiple
-            label="标签"
-            placeholder="选择标签"
-            options={tagOptions}
-            value={tags}
-            onChange={(v) => {
-              setTags(v)
+            <FilterMenu
+              multiple
+              label={t('case.category')}
+              placeholder={t('filter.category')}
+              options={categoryOptions}
+              value={categories}
+              onChange={(v) => {
+                setCategories(v)
+                setPage(1)
+              }}
+            />
+            <FilterMenu
+              multiple
+              label={t('case.tags')}
+              placeholder={t('filter.tags')}
+              options={tagOptions}
+              value={tags}
+              onChange={(v) => {
+                setTags(v)
+                setPage(1)
+              }}
+            />
+          </div>
+          <Input
+            className="case-search"
+            icon={<IconSearchOutlineRegular />}
+            aria-label={t('filter.searchCases')}
+            placeholder={
+              stage ? t('filter.stagePlaceholder') : t('filter.casePlaceholder')
+            }
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value)
               setPage(1)
             }}
           />
         </div>
-        <Input
-          className="case-search"
-          icon={<IconSearchOutlineRegular />}
-          aria-label="搜索用例"
-          placeholder={
-            stage
-              ? '搜索标题、用例或 Jira 编号'
-              : '搜索 Jira、用例号、标题或摘要'
-          }
-          value={query}
-          onChange={(e) => {
-            setQuery(e.target.value)
-            setPage(1)
-          }}
+      )}
+      {(loading || matches.length > 0) && (
+        <PageSummary
+          {...navigation}
+          count={t('common.cases', { count: matches.length })}
+          first={first}
+          last={last}
+          loading={loading}
+          clear={filtered ? clearFilters : undefined}
+          message={t.message(message)}
         />
-      </div>
-      <PageSummary
-        {...navigation}
-        count={matches.length + ' 条用例'}
-        first={first}
-        last={last}
-        loading={loading}
-        clear={filtered ? clearFilters : undefined}
-        message={message}
-      />
-      {!loading && ordered.length > 0 && (
+      )}
+      {!loading && (rows.length > 0 || chosen.length > 0) && (
         <div className="batch-tools">
           <Checkbox
-            label="本页全选"
+            label={t('common.selectPage')}
             checked={!!rows.length && onPage === rows.length}
             indeterminate={onPage > 0 && onPage < rows.length}
             disabled={!rows.length}
@@ -264,21 +299,21 @@ export function CaseListPage({
           {!!chosen.length && (
             <>
               <Button size="sm" onClick={() => setChecked(new Set())}>
-                清空选择
+                {t('common.clearSelection')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => {
-                  openBatch({ title: '批量执行', items: chosen })
+                  openBatch({ title: originalText('run.batch'), items: chosen })
                   setChecked(new Set())
                 }}
               >
-                批量执行（{chosen.length}）
+                {t('cases.runSelected', { count: chosen.length })}
               </Button>
               <DeleteButton
-                kind="批量删除"
-                subject="用例"
+                kind="bulk"
+                subject="case"
                 items={chosen.map(({ title, path }) => ({
                   key: path,
                   title,
@@ -293,40 +328,63 @@ export function CaseListPage({
         </div>
       )}
       {visibleErrors.length > 0 && (
-        <Disclosure title={'读取异常（' + visibleErrors.length + '）'}>
+        <Disclosure
+          title={t('cases.readErrors', { count: visibleErrors.length })}
+        >
           {visibleErrors.map((e) => (
-            <p key={e}>{e}</p>
+            <p key={t.message(e)}>{t.message(e)}</p>
           ))}
         </Disclosure>
       )}
-      {!loading &&
-        (stage ? (
-          <CaseStageList
-            rows={rows}
-            renderRow={renderRow}
-            renderGroupAction={renderGroupAction}
-          />
-        ) : (
-          rows.map(renderRow)
-        ))}
-      {!loading &&
-        (!matches.length ? (
-          <div className="empty-cases">
-            {filtered
-              ? '没有符合筛选条件的用例'
-              : '还没有用例，点击「新建用例」开始。'}
-          </div>
-        ) : (
+      {!loading && !matches.length && message && (
+        <p role="status">{t.message(message)}</p>
+      )}
+      {empty && (
+        <ListEmptyState
+          badge={<IconPlusOutlineRegular size={16} />}
+          title={t(
+            stage === 'jira'
+              ? 'cases.noJira'
+              : stage === 'regression'
+                ? 'cases.noRegression'
+                : 'cases.empty',
+          )}
+          description={emptyDescriptions[stage ?? 'cases']}
+          action={t('nav.new')}
+          onAction={() => edit('new')}
+        />
+      )}
+      {!loading && hasCases && !matches.length && (
+        <ListEmptyState
+          badge={<IconSearchOutlineRegular size={16} />}
+          title={t('cases.noMatches')}
+          description={t('filter.tryAgain')}
+          action={t('common.resetFilters')}
+          onAction={clearFilters}
+        />
+      )}
+      {!loading && matches.length > 0 && (
+        <>
+          {stage ? (
+            <CaseStageList
+              rows={rows}
+              renderRow={renderRow}
+              renderGroupAction={renderGroupAction}
+            />
+          ) : (
+            rows.map(renderRow)
+          )}
           <Pagination
             {...navigation}
-            unit="条"
+            unit="items"
             size={size}
             resize={(n) => {
               setSize(n)
               changePage(1)
             }}
           />
-        ))}
+        </>
+      )}
     </section>
   )
 }

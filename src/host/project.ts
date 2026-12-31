@@ -1,3 +1,10 @@
+import {
+  MessageError,
+  dictionaryText,
+  renderNotice,
+  errorNotice,
+  msg,
+} from '@/shared/messages'
 import { checkDependencies } from '@/host/dependencies'
 import { saveJob } from '@/host/jobs'
 import { deleteJob } from '@/host/delete-job'
@@ -28,16 +35,14 @@ async function exists(path: string, directory: boolean) {
   })
   if (!info) return false
   if (directory ? !info.isDirectory() : !info.isFile()) {
-    throw new Error('请检查项目目录和配置文件，暂不支持符号链接。')
+    throw new MessageError('error.symlink')
   }
   return true
 }
 
 async function initialize(root: string, site: string, baseURL: string) {
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u.test(site)) {
-    throw new Error(
-      '项目名称应以文字或数字开头，可包含空格、点、下划线和短横线。',
-    )
+    throw new MessageError('error.name')
   }
   validateURL(baseURL)
   const config = join(root, 'config')
@@ -65,9 +70,15 @@ export async function projectCommand({
   agent,
   rawInput,
 }: CommandInvocation): Promise<CommandResult> {
+  // Panel callers request structured errors. Interactive commands return readable text.
+  const locale = /^--locale=(en|zh)\s+(?:(--structured-errors)\s+)?/.exec(
+    rawInput.trimStart(),
+  )
+  const t = dictionaryText(locale?.[1] === 'en' ? 'en' : 'zh')
+  if (locale) rawInput = rawInput.trimStart().slice(locale[0].length)
   try {
     const cwd = agent.session.header.cwd
-    if (!cwd) throw new Error('请先在本地工作区打开会话。')
+    if (!cwd) throw new MessageError('error.openSession')
     if (rawInput.trim() === 'dependencies')
       return {
         kind: 'success',
@@ -75,13 +86,13 @@ export async function projectCommand({
       }
     const root = await realpath(cwd)
     if (rawInput.trim() === 'demo')
-      return { kind: 'success', text: await prepareDemo(root) }
+      return { kind: 'success', text: await prepareDemo(root, t) }
     const config = join(root, 'config')
     const env = join(config, 'env')
     const present = (await exists(config, true)) && (await exists(env, true))
     const input = rawInput.trim()
     if (input.startsWith('environment ')) {
-      if (!present) throw new Error('请先创建项目。')
+      if (!present) throw new MessageError('error.createFirst')
       const { name, baseURL, previous } = JSON.parse(input.slice(12))
       if (
         typeof name !== 'string' ||
@@ -89,22 +100,21 @@ export async function projectCommand({
         /^(default|local(?:-.*)?|custom-environment-variables)$/.test(name) ||
         typeof baseURL !== 'string'
       )
-        throw new Error('请使用小写字母开头的环境名，避开保留名称。')
+        throw new MessageError('error.envName')
       validateURL(baseURL)
       const file = join(env, name + '.json')
       if (previous === null) {
-        if (await exists(file, false))
-          throw new Error('环境已存在，请重新读取。')
+        if (await exists(file, false)) throw new MessageError('error.envExists')
         await writeFile(file, JSON.stringify({ baseURL }, null, 2) + '\n', {
           flag: 'wx',
         })
       } else {
         if (typeof previous !== 'string' || !(await exists(file, false)))
-          throw new Error('环境已变化，请重新读取。')
+          throw new MessageError('error.envChanged')
         const original = await readFile(file, 'utf8')
         const data = JSON.parse(original)
         if (data.baseURL !== previous)
-          throw new Error('环境已变化，请重新读取。')
+          throw new MessageError('error.envChanged')
         const temp = await mkdtemp(join(env, '.update-'))
         try {
           const pending = join(temp, 'environment.json')
@@ -114,81 +124,86 @@ export async function projectCommand({
             { mode: (await lstat(file)).mode },
           )
           if ((await readFile(file, 'utf8')) !== original)
-            throw new Error('环境已变化，请重新读取。')
+            throw new MessageError('error.envChanged')
           await rename(pending, file)
         } finally {
           await rm(temp, { recursive: true, force: true })
         }
       }
-      return { kind: 'success', text: '已保存测试环境。' }
+      return { kind: 'success', text: t('project.envSaved') }
     }
     if (input.startsWith('save-job ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await withProjectWrite(root, () =>
         saveJob(root, JSON.parse(input.slice('save-job '.length))),
       )
-      return { kind: 'success', text: '已更新执行任务。' }
+      return { kind: 'success', text: t('project.updated') }
     }
     if (input.startsWith('delete-job ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await deleteJob(root, JSON.parse(input.slice('delete-job '.length)))
-      return { kind: 'success', text: '已删除任务文件。' }
+      return { kind: 'success', text: t('project.taskRemoved') }
     }
     if (input.startsWith('delete-case ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await deleteCase(root, JSON.parse(input.slice('delete-case '.length)))
-      return { kind: 'success', text: '已删除用例。' }
+      return { kind: 'success', text: t('project.deletedCase') }
     }
     if (input.startsWith('delete-report ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await deleteReport(root, JSON.parse(input.slice('delete-report '.length)))
-      return { kind: 'success', text: '已删除报告。' }
+      return { kind: 'success', text: t('project.deletedReport') }
     }
     if (input.startsWith('save-report ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await saveReport(root, JSON.parse(input.slice('save-report '.length)))
-      return { kind: 'success', text: '验收报告已保存。' }
+      return { kind: 'success', text: t('project.reportSaved') }
     }
     if (input.startsWith('save-rule ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       await saveRule(root, JSON.parse(input.slice('save-rule '.length)))
-      return { kind: 'success', text: '已更新业务规则。' }
+      return { kind: 'success', text: t('project.rulesUpdated') }
     }
     if (input.startsWith('save-case ')) {
-      if (!present) throw new Error('请先打开项目。')
+      if (!present) throw new MessageError('error.openProjectHint')
       const name = await saveCase(root, JSON.parse(input.slice(10)))
       return { kind: 'success', text: name }
     }
     if (input.startsWith('create ')) {
-      if (present) throw new Error('已发现环境目录，请重新读取项目。')
+      if (present) throw new MessageError('error.envFound')
       const { site, baseURL } = JSON.parse(input.slice(7))
       if (typeof site !== 'string' || typeof baseURL !== 'string')
-        throw new Error('请填写名称和网址。')
+        throw new MessageError('error.nameUrl')
       await initialize(root, site.trim(), baseURL.trim())
     } else if (input !== 'open') {
-      throw new Error('请从 CaseRelay 面板打开或创建项目。')
+      throw new MessageError('error.panel')
     } else if (!present) {
-      return { kind: 'success', text: '尚未创建项目。' }
+      return { kind: 'success', text: t('project.none') }
     }
     const project = await parseProject(await readdir(env), async (file) => {
       const path = join(env, file)
-      if (!(await exists(path, false))) throw new Error('缺少配置文件 ' + file)
+      if (!(await exists(path, false)))
+        throw new MessageError('error.missingConfig', { value: file })
       return readFile(path, 'utf8')
     })
     return {
       kind: 'success',
       text:
         input === 'open'
-          ? '已读取项目，共 ' + project.environments.length + ' 个环境。'
-          : '已创建测试项目。',
+          ? t('project.count', { count: project.environments.length })
+          : t('project.created'),
     }
   } catch (error) {
-    const text =
+    const failure =
       error instanceof SyntaxError
-        ? '项目配置格式有误，请检查 JSON 文件。'
-        : error instanceof Error
-          ? error.message
-          : '无法读取工作区，请检查访问权限。'
-    return { kind: 'error', text }
+        ? msg('error.config')
+        : errorNotice(error, 'error.permissions')
+    return {
+      kind: 'error',
+      text:
+        locale?.[2] && typeof failure !== 'string'
+          ? JSON.stringify(failure)
+          : renderNotice(failure, t),
+    }
   }
 }

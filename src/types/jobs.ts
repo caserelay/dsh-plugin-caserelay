@@ -1,3 +1,4 @@
+import { type Notice } from '@/shared/messages'
 import type { Acceptance, CheckSession } from '@/types/execution'
 import type { CaseHistory, RetestIndex } from '@/shared/retests'
 import type { Report, RetestLink, BatchPlan } from '@/types/reports'
@@ -15,7 +16,7 @@ export interface JobRow {
   retest?: RetestLink
   path: string
   title: string
-  reason?: string
+  reason?: Notice
   task?: Acceptance
   run?: Dispatch
   status?: Report['status']
@@ -34,7 +35,7 @@ export interface Job {
   kind: 'single' | 'batch'
   extraPrompt?: string
   state: 'running' | 'paused' | 'finished' | 'stopped'
-  note: string
+  note: Notice
   rows: JobRow[]
 }
 
@@ -42,7 +43,7 @@ export interface QueueSnapshot {
   jobs: Job[]
   scheduled: string[]
   reports: Record<string, Report>
-  error: string
+  error: Notice | Notice[]
   loading: boolean
 }
 export interface TaskViewProps {
@@ -63,5 +64,5 @@ export interface TaskResultProps {
 }
 
 export interface CaseExecutionProps extends TaskViewProps {
-  task?: Acceptance
+  tasks: Acceptance[]
 }

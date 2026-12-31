@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconRefreshOutlineRegular,
@@ -7,7 +9,6 @@ import { useState } from 'react'
 import { ReportBody } from '@/client/components/ReportBody'
 import { PlannedSteps } from '@/client/components/ReportNotes'
 import { StepGallery } from '@/client/components/StepEvidence'
-import { outcomeLabel } from '@/shared/reports'
 import { evidenceSummary, readStepResults } from '@/client/utils/evidence'
 import type { TaskResultProps } from '@/types/jobs'
 
@@ -19,10 +20,11 @@ export function TaskResult({
   history,
   showStatus = true,
 }: TaskResultProps) {
+  const t = useTranslation()
   const [busy, setBusy] = useState<'check' | 'run'>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const [checked, setChecked] = useState(false)
-  if (!report || !row.task) return <p>未读取到报告，请刷新任务。</p>
+  if (!report || !row.task) return <p>{t('task.reportMissing')}</p>
   const unknown = report.status === 'unknown'
   const newer =
     history && history.latest.id !== report.id ? history.latest : undefined
@@ -39,15 +41,19 @@ export function TaskResult({
         setChecked(true)
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '操作失败，请刷新任务。')
+      setError(errorNotice(e, 'error.taskAction'))
     } finally {
       setBusy(undefined)
     }
   }
   const controls = newer ? (
-    <small role="status">最新结果 · {outcomeLabel(newer)}</small>
+    <small role="status">
+      {t('task.latest')} {t.outcome(newer)}
+    </small>
   ) : history?.pending ? (
-    <small role="status">已创建单条任务 · {history.pending.slice(0, 8)}</small>
+    <small role="status">
+      {t('task.rerunCreated')} {history.pending.slice(0, 8)}
+    </small>
   ) : (
     <div className="task-controls">
       {unknown && (
@@ -56,10 +62,10 @@ export function TaskResult({
           variant="outline"
           disabled={!!busy}
           icon={<IconRefreshOutlineRegular />}
-          title="重新读取回执和截图"
+          title={t('task.reload')}
           onClick={() => void handle('check')}
         >
-          {busy === 'check' ? '核对中…' : '重新核对'}
+          {busy === 'check' ? t('task.verifying') : t('task.verify')}
         </Button>
       )}
       {history && (
@@ -68,10 +74,10 @@ export function TaskResult({
           variant="primary"
           disabled={!!busy}
           icon={<IconPlayOutlineRegular />}
-          title="仅重新执行这条用例，沿用本轮环境、平台、业务规则和追加提示词"
+          title={t('task.rerunHint')}
           onClick={() => void handle('run')}
         >
-          {busy === 'run' ? '创建中…' : '重新执行'}
+          {busy === 'run' ? t('common.creating') : t('run.rerun')}
         </Button>
       )}
     </div>
@@ -84,7 +90,7 @@ export function TaskResult({
           session={session}
           issueActions={controls}
         />
-        {error && <small role="alert">{error}</small>}
+        {error && <small role="alert">{t.message(error)}</small>}
       </>
     )
   const empty =
@@ -97,20 +103,24 @@ export function TaskResult({
       <header>
         {empty ? (
           <p className="task-text">
-            {showStatus && <b>{outcomeLabel(report)} · </b>}
-            {report.text || '暂无步骤结果或截图。'}
+            {showStatus && <b>{t.outcome(report)} · </b>}
+            {report.text
+              ? report.status === 'unknown' || report.status === 'cancelled'
+                ? t.record(report.text)
+                : report.text
+              : t('task.noEvidence')}
           </p>
         ) : (
           <b>
-            {showStatus && outcomeLabel(report) + ' · '}
-            {evidenceSummary(report).summary}
+            {showStatus && t.outcome(report) + ' · '}
+            {evidenceSummary(report, t).summary}
           </b>
         )}
         {unknown && controls}
       </header>
-      {error && <small role="alert">{error}</small>}
+      {error && <small role="alert">{t.message(error)}</small>}
       {unknown && checked && !busy && !newer && !history?.pending && (
-        <small role="status">当前证据仍不完整，请核对原会话。</small>
+        <small role="status">{t('task.incomplete')}</small>
       )}
       {empty ? (
         <PlannedSteps report={report} />
@@ -122,6 +132,7 @@ export function TaskResult({
           id={report.id}
           available={report.available}
           text={report.text}
+          systemNote={unknown || report.status === 'cancelled'}
           preconditionBlocked={report.preconditionBlocked}
           cleanupIssue={report.cleanupIssue}
         />

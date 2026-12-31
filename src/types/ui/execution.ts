@@ -6,7 +6,7 @@ export interface ExecutionPromptProps {
   value: string
   onChange: (value: string) => void
   disabled: boolean
-  task?: Acceptance
+  tasks: Acceptance[]
   runId?: string
   batch?: boolean
 }

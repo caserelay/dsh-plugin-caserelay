@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import {
   lstat,
   mkdir,
@@ -13,7 +14,7 @@ import { readRule, rulePath, serializeRule } from '@/shared/rules'
 import type { SaveRuleRequest } from '@/types/cases'
 
 async function directory(root: string, group: string, create: boolean) {
-  if (!validGroup(group)) throw new Error('业务规则分组无效。')
+  if (!validGroup(group)) throw new MessageError('error.ruleGroup')
   const parts = ['docs', 'rules', group]
   let dir = root
   for (const part of parts) {
@@ -26,13 +27,13 @@ async function directory(root: string, group: string, create: boolean) {
       if (e.code !== 'ENOENT') throw e
     })
     if (!stat) return
-    if (!stat.isDirectory()) throw new Error('业务规则目录不能是符号链接。')
+    if (!stat.isDirectory()) throw new MessageError('error.ruleLink')
   }
   return dir
 }
 
 async function location(root: string, key: string) {
-  if (!validRuleKey(key)) throw new Error('业务规则路径无效。')
+  if (!validRuleKey(key)) throw new MessageError('error.rulePath')
   const [group, id] = key.split('/')
   const dir = await directory(root, group, false)
   return dir && join(dir, id + '.md')
@@ -43,7 +44,7 @@ async function current(file: string) {
     if (e.code !== 'ENOENT') throw e
   })
   if (!info) return null
-  if (!info.isFile()) throw new Error('业务规则需要使用普通文件。')
+  if (!info.isFile()) throw new MessageError('error.ruleFile')
   return readFile(file, 'utf8')
 }
 
@@ -62,18 +63,16 @@ export function saveRule(root: string, input: SaveRuleRequest) {
         ? previous !== null || !rule
         : !validRuleKey(key) || typeof previous !== 'string')
     )
-      throw new Error('业务规则路径无效。')
+      throw new MessageError('error.rulePath')
     const from = key && (await location(root, key))
     if (key && (!from || (await current(from)) !== previous))
-      throw new Error('业务规则已变化，请重新读取后再编辑。')
+      throw new MessageError('error.ruleChanged')
     if (rule === null) {
       if (!from || !key || previous === null)
-        throw new Error('请选择已有规则。')
+        throw new MessageError('error.ruleRequired')
       const edits = await references(root, 'rules', key, '')
       if (edits.length)
-        throw new Error(
-          '仍有 ' + edits.length + ' 条用例引用此规则，请先解除引用。',
-        )
+        throw new MessageError('error.inUse', { count: edits.length })
       await check(from, previous)
       await unlink(from)
       return

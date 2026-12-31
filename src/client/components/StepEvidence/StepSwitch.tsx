@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconChecklistOutlineRegular,
@@ -14,8 +15,9 @@ export function StepSwitch({
   preconditionBlocked,
   select,
 }: StepSwitchProps) {
+  const t = useTranslation()
   return (
-    <div className="step-switch" role="group" aria-label="选择步骤">
+    <div className="step-switch" role="group" aria-label={t('steps.select')}>
       {preconditionBlocked && (
         <Button
           size="sm"
@@ -24,7 +26,7 @@ export function StepSwitch({
           onClick={() => select('precondition')}
         >
           <StateDot state="warning" size={8} />
-          前置条件
+          {t('section.precondition')}
         </Button>
       )}
       {rows.map(({ step, result, notRun }) => (
@@ -33,7 +35,9 @@ export function StepSwitch({
           key={step}
           aria-pressed={current === step}
           aria-busy={requested === step && current !== step}
-          title={notRun ? '未执行' : (result?.status ?? '暂无记录')}
+          title={
+            notRun ? t('status.notRun') : (result?.status ?? t('steps.empty'))
+          }
           variant={current === step ? 'primary' : 'outline'}
           onClick={() => select(step)}
         >
@@ -47,7 +51,8 @@ export function StepSwitch({
             }
             size={8}
           />
-          第 {step} 步{notRun && ' · 未执行'}
+          {t('steps.number', { step })}
+          {notRun && ' ' + t('status.unrunSuffix')}
         </Button>
       ))}
       {(rows.length > 1 || preconditionBlocked) && (
@@ -59,7 +64,7 @@ export function StepSwitch({
           variant={current === 'all' ? 'primary' : 'ghost'}
           onClick={() => select('all')}
         >
-          全部步骤
+          {t('steps.all')}
         </Button>
       )}
     </div>

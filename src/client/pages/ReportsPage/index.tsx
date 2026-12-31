@@ -1,5 +1,9 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
+  IconArchiveOutlineRegular,
+  IconCheckOutlineRegular,
+  IconRefreshOutlineRegular,
   IconSearchOutlineRegular,
   Input,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -10,6 +14,7 @@ import { indexRetests } from '@/shared/retests'
 import { paths } from '@/client/router/routes'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import { DeleteButton } from '@/client/components/DeleteButton'
+import { ListEmptyState } from '@/client/components/ListEmptyState'
 import { ReportGroup } from './ReportGroup'
 import { ReportCheck, reportDeleteDetail } from './ReportSelection'
 import type { Report } from '@/types/reports'
@@ -22,6 +27,7 @@ export function ReportsPage({
   exceptions,
   scrollToTop,
 }: ReportsPageProps) {
+  const t = useTranslation()
   const { page: activePage, origin, navigate } = useProjectRouter()
   const source = exceptions ? 'exceptions' : 'reports'
   const [restored, setRestored] = useState<CaseOrigin>()
@@ -30,7 +36,8 @@ export function ReportsPage({
   const targetId = jumpId ?? (returning ? origin.reportId : undefined)
   const [query, setQuery] = useState('')
   const [checked, setChecked] = useState(() => new Set<Report>())
-  const [message, setMessage] = useState('')
+  const [deleted, setDeleted] = useState(0)
+  const message = deleted ? t('report.removed', { count: deleted }) : ''
   const [requested, setPage] = useState(1)
   const [size, setSize] = useState(10)
   const { jobs, reports, error, loading } = useSyncExternalStore(
@@ -47,7 +54,7 @@ export function ReportsPage({
   const selection: ReportSelection = {
     selected: checked,
     toggle(items, value) {
-      setMessage('')
+      setDeleted(0)
       setChecked((old) => {
         const next = new Set(old)
         for (const item of items) {
@@ -70,7 +77,7 @@ export function ReportsPage({
     await session.reports.remove(chosen)
     clearSelection()
     await queue.reload()
-    setMessage('已删除 ' + chosen.length + ' 份报告')
+    setDeleted(chosen.length)
   }
   function changePage(next: number) {
     setPage(next)
@@ -78,7 +85,7 @@ export function ReportsPage({
   }
   function search(value: string) {
     clearSelection()
-    setMessage('')
+    setDeleted(0)
     setQuery(value)
     setPage(1)
   }
@@ -102,10 +109,17 @@ export function ReportsPage({
     ordered,
     { query, exceptions, requested, size, targetId },
     index,
+    t.outcome,
   )
+  const showSearch = total > 0 || !!query
   const pageReports = groups.flatMap((group) => group.visible)
   const onPage = pageReports.filter((r) => checked.has(r)).length
-  const navigation = { label: '报告', page, pages, change: changePage }
+  const navigation = {
+    label: t('common.report'),
+    page,
+    pages,
+    change: changePage,
+  }
   useEffect(() => {
     if (activePage !== source) clearSelection()
   }, [activePage, source])
@@ -117,64 +131,101 @@ export function ReportsPage({
       setJumpId(undefined)
     }
   }, [activePage, source, targetId, loading, page, requested, origin])
+
+  function renderEmpty() {
+    if (query.trim())
+      return (
+        <ListEmptyState
+          badge={<IconSearchOutlineRegular size={16} />}
+          title={t('reports.noMatches')}
+          description={t('filter.tryAgain')}
+          action={t('common.resetFilters')}
+          onAction={() => search('')}
+        />
+      )
+    if (exceptions && ordered.length)
+      return (
+        <ListEmptyState
+          badge={<IconCheckOutlineRegular size={16} />}
+          title={t('reports.noIssues')}
+          description={t('reports.noIssuesHint')}
+          action={t('reports.all')}
+          onAction={() => navigate(paths.reports)}
+        />
+      )
+    return (
+      <ListEmptyState
+        badge={<IconArchiveOutlineRegular size={16} />}
+        title={exceptions ? t('reports.noIssues') : t('reports.empty')}
+        description={
+          exceptions ? t('reports.issuesHint') : t('reports.emptyHint')
+        }
+        action={t('task.choose')}
+        onAction={() => navigate(paths.cases)}
+      />
+    )
+  }
+
   return (
     <section className="reports-page" hidden={activePage !== source}>
       <header>
-        <h2>{exceptions ? '异常报告' : '验收报告'}</h2>
+        <h2>{exceptions ? t('nav.exceptions') : t('nav.reports')}</h2>
         <Button
+          variant="outline"
           size="sm"
+          icon={<IconRefreshOutlineRegular />}
           disabled={loading}
           onClick={() => {
             clearSelection()
-            setMessage('')
+            setDeleted(0)
             void queue.reload()
           }}
         >
-          刷新报告
+          {loading ? t('common.loading') : t('reports.refresh')}
         </Button>
       </header>
-      {exceptions && (
-        <p>
-          按原批次展示最新异常。批量复测只执行本批勾选的可复测用例，批量删除包含跨页勾选的报告。
-        </p>
+      {exceptions && showSearch && <p>{t('reports.hint')}</p>}
+      {showSearch && (
+        <Input
+          className="report-search"
+          icon={<IconSearchOutlineRegular />}
+          aria-label={t('reports.search')}
+          placeholder={t('reports.placeholder')}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
       )}
-      <Input
-        className="report-search"
-        icon={<IconSearchOutlineRegular />}
-        aria-label="搜索报告"
-        placeholder="搜索标题、用例路径、环境、状态或任务编号"
-        value={query}
-        onChange={(e) => search(e.target.value)}
-      />
-      {error && <p role="alert">{error}</p>}
-      <PageSummary
-        {...navigation}
-        count={total + ' 个批次'}
-        first={first}
-        last={last}
-        loading={loading}
-        clear={query ? () => search('') : undefined}
-        message={message}
-      />
+      {error && <p role="alert">{t.message(error)}</p>}
+      {(loading || total > 0) && (
+        <PageSummary
+          {...navigation}
+          count={t('common.batches', { count: total })}
+          first={first}
+          last={last}
+          loading={loading}
+          clear={query ? () => search('') : undefined}
+          message={message}
+        />
+      )}
       {!loading && pageReports.length > 0 && (
         <div className="batch-tools report-delete-tools">
           <ReportCheck
             selection={selection}
             items={pageReports}
-            label="本页全选"
+            label={t('common.selectPage')}
           />
           {chosen.length > 0 && (
             <>
               <Button size="sm" onClick={clearSelection}>
-                清空选择
+                {t('common.clearSelection')}
               </Button>
               <DeleteButton
-                kind="批量删除"
-                subject="报告"
+                kind="bulk"
+                subject="report"
                 items={chosen.map((r) => ({
                   key: r.id,
                   title: r.title,
-                  detail: reportDeleteDetail(r),
+                  detail: reportDeleteDetail(r, t.locale),
                 }))}
                 offPage={chosen.length - onPage}
                 onConfirm={remove}
@@ -183,13 +234,8 @@ export function ReportsPage({
           )}
         </div>
       )}
-      {!loading && !total && (
-        <p>
-          {query || exceptions
-            ? '没有匹配的报告'
-            : '暂无验收报告，执行用例后会自动保存。'}
-        </p>
-      )}
+      {!loading && !total && message && <p role="status">{message}</p>}
+      {!loading && !total && !error && renderEmpty()}
       {groups.map(({ rows, visible }) => (
         <ReportGroup
           key={rows[0].batch}
@@ -208,7 +254,7 @@ export function ReportsPage({
       {!loading && total > 0 && (
         <Pagination
           {...navigation}
-          unit="批"
+          unit="batches"
           size={size}
           resize={(next) => {
             setSize(next)

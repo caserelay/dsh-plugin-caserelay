@@ -1,3 +1,5 @@
+import { originalText } from '@/shared/messages'
+import { executionScope, useTranslation } from '@/client/i18n'
 import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { formatBatchTitle } from '@/client/utils/batch'
 import type { ReactNode } from 'react'
@@ -9,18 +11,20 @@ interface ExecutionTitleProps {
 }
 
 export function ExecutionTitle({ title, hint, children }: ExecutionTitleProps) {
+  const t = useTranslation()
   const text = formatBatchTitle(title)
-  const badge = text.match(
-    /^(整单执行|整组执行|单条执行|单条复测|批量执行|重新执行|批次)(?=\s|$)/,
-  )?.[0]
+  const badge = executionScope(text)
   return (
     <h3 className="execution-title" title={hint}>
       {badge && (
         <Tag className="execution-scope" tone="info">
-          {badge}
+          {t(badge)}
         </Tag>
       )}
-      {children ?? (badge ? text.slice(badge.length).trimStart() : text)}
+      {children ??
+        (badge
+          ? text.slice(originalText(badge).length).trimStart()
+          : t.batch(text))}
     </h3>
   )
 }

@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import {
   lstat,
   readFile,
@@ -29,14 +30,13 @@ export async function withProjectWrite<T>(
   }
 }
 
-export async function check(
-  path: string,
-  source: string,
-  changedMessage = '用例已被修改。请保留当前编辑内容，重新读取后再保存。',
-) {
+export async function check(path: string, source: string, casePath?: string) {
   const info = await lstat(path)
-  if (!info.isFile()) throw new Error('用例文件无效。')
-  if ((await readFile(path, 'utf8')) !== source) throw new Error(changedMessage)
+  if (!info.isFile()) throw new MessageError('error.caseFile')
+  if ((await readFile(path, 'utf8')) !== source)
+    throw casePath
+      ? new MessageError('error.caseChanged', { value: casePath })
+      : new MessageError('error.editConflict')
   return info.mode
 }
 
@@ -82,7 +82,7 @@ export async function references(
       if (e.code !== 'ENOENT') throw e
     })
     if (!info) return edits
-    if (!info.isDirectory()) throw new Error('请使用工作区内的真实目录。')
+    if (!info.isDirectory()) throw new MessageError('error.realFolder')
   }
   for (const [stage, levels] of [
     ['jira', [jiraPattern]],
@@ -93,7 +93,7 @@ export async function references(
       if (e.code !== 'ENOENT') throw e
     })
     if (!info) continue
-    if (!info.isDirectory()) throw new Error('请使用工作区内的真实目录。')
+    if (!info.isDirectory()) throw new MessageError('error.realFolder')
     for await (const path of files(dir, [...levels])) {
       if (excluded?.has(path)) continue
       const before = await readFile(path, 'utf8')
@@ -117,7 +117,7 @@ export async function removeFiles(
         !(await lstat(path)).isFile() ||
         (source !== undefined && (await readFile(path, 'utf8')) !== source)
       )
-        throw new Error('文件已变化，请刷新后再删除。')
+        throw new MessageError('error.fileChanged')
       const temp = path + '.' + randomUUID() + '.tmp'
       await rename(path, temp)
       staged.push({ path, temp })

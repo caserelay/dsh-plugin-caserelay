@@ -46,6 +46,11 @@
     line-height: 1.4;
     text-wrap: balance;
   }
+  .detail-summary,
+  .detail-run > p,
+  .prompt-preview {
+    font-size: 14px;
+  }
   .detail-summary {
     margin: 8px 0 0;
     white-space: pre-line;
@@ -139,6 +144,14 @@
       font-size: 13px;
     }
   }
+  .detail-body,
+  .rule-content {
+    [data-markdown-variant],
+    .task-text {
+      font-size: 14px;
+      line-height: 1.7;
+    }
+  }
   .detail-body {
     > section {
       padding: 18px 0;
@@ -154,23 +167,42 @@
     }
     .detail-note {
       display: grid;
-      grid-template-columns: 106px minmax(0, 1fr);
+      grid-template-columns: var(--detail-label-width, 106px) minmax(0, 1fr);
       gap: 16px;
       h2 {
         font-size: 15px;
         line-height: 1.65;
         margin: 0;
       }
-      [data-markdown-variant] {
-        font-size: 15px;
-        line-height: 1.7;
-      }
       p {
         margin: 0;
       }
     }
-    .detail-steps .step-card:last-child {
-      margin-bottom: 0;
+    .step-card {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 8px;
+      padding: 16px clamp(14px, 2cqw, 20px);
+      border: var(--detail-divider);
+      border-radius: var(--dsw-radius-md);
+      & + .step-card {
+        margin-top: 16px;
+      }
+      > [data-tone] {
+        justify-self: start;
+      }
+      > b {
+        margin-top: 4px;
+        padding-top: 12px;
+        border-top: var(--detail-divider);
+        font-size: 14px;
+        line-height: 1.5;
+        font-weight: 600;
+      }
+      > .task-text {
+        margin: 0;
+        opacity: 1;
+      }
     }
   }
   @container (max-width: 640px) {

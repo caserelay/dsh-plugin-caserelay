@@ -1,18 +1,19 @@
+import { type Notice, errorNotice, MessageError } from '@/shared/messages'
 import { createContext, useContext, useMemo, useState, useEffect } from 'react'
 import type { CaseItem, CaseStore, RuleFile } from '@/types/cases'
 import type { Project } from '@/types/project'
 
 export function useCases(store: CaseStore | undefined, project: Project) {
   const [library, setLibrary] = useState<RuleFile[]>([])
-  const [ruleErrors, setRuleErrors] = useState<string[]>([])
+  const [ruleErrors, setRuleErrors] = useState<Notice[]>([])
   const [folders, setFolders] = useState<string[]>([])
   const [items, setItems] = useState<CaseItem[]>([])
   const casePaths = useMemo(
     () => new Set(items.map((item) => item.path)),
     [items],
   )
-  const [errors, setErrors] = useState<string[]>([])
-  const [message, setMessage] = useState('')
+  const [errors, setErrors] = useState<Notice[]>([])
+  const [message, setMessage] = useState<Notice>('')
   const [revision, refresh] = useState(0)
   const [loading, setLoading] = useState(true)
   useEffect(() => {
@@ -34,10 +35,10 @@ export function useCases(store: CaseStore | undefined, project: Project) {
         (e) => {
           if (!stale) {
             setLibrary([])
-            setRuleErrors([e.message])
+            setRuleErrors([errorNotice(e, 'error.reading')])
             setFolders([])
             setItems([])
-            setErrors([e.message])
+            setErrors([errorNotice(e, 'error.reading')])
           }
         },
       )
@@ -48,7 +49,7 @@ export function useCases(store: CaseStore | undefined, project: Project) {
       stale = true
     }
   }, [store, revision, project])
-  function saved(msg?: string) {
+  function saved(msg?: Notice) {
     setMessage(msg || '')
     if (msg) refresh((n) => n + 1)
   }
@@ -70,6 +71,6 @@ export const CaseContext = createContext<ReturnType<typeof useCases> | null>(
 )
 export function useCatalog() {
   const data = useContext(CaseContext)
-  if (!data) throw new Error('请先打开项目。')
+  if (!data) throw new MessageError('error.openProjectHint')
   return data
 }

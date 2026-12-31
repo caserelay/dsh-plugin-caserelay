@@ -1,7 +1,10 @@
+import { originalText } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   Tag,
   IconInfoOutlineRegular,
+  IconPlayOutlineRegular,
   IconWarningOutlineRegular,
   IconRefreshOutlineRegular,
   Tooltip,
@@ -25,6 +28,7 @@ import {
 import { summarizeOutcomes } from '@/shared/reports'
 import { formatBatchTitle } from '@/client/utils/batch'
 import { DeleteButton } from '@/client/components/DeleteButton'
+import { ListEmptyState } from '@/client/components/ListEmptyState'
 import { ExecutionMeta } from '@/client/components/ExecutionMeta'
 import { ExecutionTitle } from '@/client/components/ExecutionTitle'
 import { PageSummary, Pagination } from '@/client/components/Pagination'
@@ -51,6 +55,7 @@ function TaskCard({
   pageSize,
   focusOnReturn,
 }: TaskListCardProps) {
+  const t = useTranslation()
   const { navigate, origin } = useProjectRouter()
   const { casePaths } = useCatalog()
   const returning = origin?.page === 'tasks' && origin.jobId === job.id
@@ -69,7 +74,7 @@ function TaskCard({
     source: 'title' | 'current' | 'row',
   ) {
     if (!casePaths.has(path))
-      return <span title="用例已删除或不可用">{title}</span>
+      return <span title={t('case.missing')}>{title}</span>
     // 执行中的用例可能已切换，返回时始终按原路径定位到明细。
     const rowPath = source === 'title' ? undefined : path
     const restore =
@@ -79,7 +84,7 @@ function TaskCard({
         type="button"
         className="case-title-link"
         ref={restore ? previous : undefined}
-        title="查看用例详情"
+        title={t('case.viewDetails')}
         onClick={() =>
           navigate(detailRoute(path), {
             page: 'tasks',
@@ -100,8 +105,14 @@ function TaskCard({
   const root = link ? index.originals.get(link.batch) : job
   // 单条复测也通过批量队列创建，展示时按原任务区分单条与整组。
   const single = job.kind === 'single' || root?.kind === 'single'
-  const singleLabel = job.rerunOf ? '重新执行' : link ? '单条复测' : '单条执行'
-  const batchTitle = link ? job.title.replace(/^复测 · /, '') : job.title
+  const singleLabel = originalText(
+    job.rerunOf ? 'run.rerun' : link ? 'run.singleRetest' : 'run.single',
+  )
+  const prefix = originalText('retest.start') + ' · '
+  const batchTitle =
+    link && job.title.startsWith(prefix)
+      ? job.title.slice(prefix.length)
+      : job.title
   const position = scheduled.indexOf(job.id)
   const active = position >= 0
   const stopping = awaitingStop(job)
@@ -110,33 +121,33 @@ function TaskCard({
   const rows = runnable(job)
   const target = rows[0].task!
   const started = jobStartedAt(job)
-  const { completed, summary, tone } = summarizeOutcomes(rows, stopped)
+  const { completed, summary, tone } = summarizeOutcomes(rows, stopped, t)
   const skipped = job.rows.length - rows.length
   const current = currentRow(job)
   const status = stopping
-    ? '终止中'
+    ? t('status.stopping')
     : stopped
-      ? '已终止'
+      ? t('task.stopped')
       : ended
-        ? '已结束'
+        ? t('task.ended')
         : job.state === 'paused'
           ? current?.run && !job.note
-            ? '暂停中'
-            : '已暂停'
+            ? t('task.pausing')
+            : t('task.paused')
           : !active
-            ? '待恢复'
+            ? t('task.recovery')
             : position
-              ? '排队中'
-              : '执行中'
+              ? t('task.queued')
+              : t('status.running')
   const actions = ended ? (
     <DeleteButton
-      kind="任务"
-      title={formatBatchTitle(job.title)}
+      kind="task"
+      title={t.batch(formatBatchTitle(job.title))}
       detail={[
         target.environment.name,
         started === undefined
-          ? '未执行'
-          : new Date(started).toLocaleString('zh-CN'),
+          ? t('status.notRun')
+          : new Date(started).toLocaleString(t.locale),
         '#' + job.id.slice(0, 8),
       ].join(' · ')}
       onConfirm={() => queue.remove(job)}
@@ -149,7 +160,7 @@ function TaskCard({
           size="sm"
           onClick={() => void queue.control(job.id, 'pause')}
         >
-          暂停
+          {t('task.pause')}
         </Button>
       ) : (
         <Button
@@ -157,11 +168,11 @@ function TaskCard({
           size="sm"
           onClick={() => void queue.control(job.id, 'resume')}
         >
-          {job.state === 'paused' ? '继续' : '恢复执行'}
+          {job.state === 'paused' ? t('task.resume') : t('task.restore')}
         </Button>
       )}
       <Button size="sm" onClick={() => void queue.control(job.id, 'stop')}>
-        {stopping ? '重试终止' : '终止'}
+        {stopping ? t('task.retryStop') : t('task.stop')}
       </Button>
     </div>
   )
@@ -204,17 +215,23 @@ function TaskCard({
       <div className="task-progress">
         <div className="task-summary" aria-live="polite">
           <b>
-            已处理 {completed} / {rows.length}
+            {t('task.processed')} {completed} / {rows.length}
           </b>
           <span>
             {summary}
-            {skipped > 0 && ' · 跳过 ' + skipped}
+            {skipped > 0 && ' · ' + t('status.skipped') + ' ' + skipped}
           </span>
         </div>
         <progress
-          aria-label="用例处理进度"
+          aria-label={t('task.progress')}
           aria-valuetext={
-            '已处理 ' + completed + ' / ' + rows.length + '，' + summary
+            t('task.processed') +
+            ' ' +
+            completed +
+            ' / ' +
+            rows.length +
+            ' · ' +
+            summary
           }
           data-tone={tone}
           value={completed}
@@ -230,20 +247,22 @@ function TaskCard({
               ) : (
                 <IconInfoOutlineRegular size={16} aria-hidden="true" />
               )}
-              {job.note}
+              {t.record(job.note)}
             </span>
           )}
           {!ended && current && (
             <span>
-              {current.run ? '已提交' : active ? '准备执行' : '下一条'}
+              {current.run
+                ? t('status.sent')
+                : active
+                  ? t('task.preparing')
+                  : t('task.next')}
               {caseLink(current.path, current.title, 'current')}
             </span>
           )}
           {!ended && current && !active && !job.note && (
             <small>
-              {current.run
-                ? '正在核对原回执，继续时不会重复提交。'
-                : '继续后从首条未执行的用例开始。'}
+              {current.run ? t('task.verifyPrevious') : t('task.continue')}
             </small>
           )}
         </div>
@@ -255,7 +274,7 @@ function TaskCard({
           key={current.run.id}
           task={current.task}
           started={current.run.started}
-          label={stopping ? '等待终止确认' : '等待回执'}
+          label={stopping ? t('task.waitStop') : t('task.waitResult')}
         />
       )}
       <TaskDetails
@@ -273,6 +292,7 @@ function TaskCard({
 }
 
 export function TasksPage({ queue, session }: TaskViewProps) {
+  const t = useTranslation()
   const { jobs, reports, loading, error } = useSyncExternalStore(
     queue.subscribe,
     queue.snapshot,
@@ -301,7 +321,12 @@ export function TasksPage({ queue, session }: TaskViewProps) {
     setPage(next)
     historyStart.current?.scrollIntoView({ block: 'start' })
   }
-  const navigation = { label: '历史任务', page, pages, change: changePage }
+  const navigation = {
+    label: t('task.history'),
+    page,
+    pages,
+    change: changePage,
+  }
   function renderCard(job: Job) {
     return (
       <TaskCard
@@ -320,10 +345,10 @@ export function TasksPage({ queue, session }: TaskViewProps) {
     <section className="task-center">
       <header>
         <h2>
-          执行任务
+          {t('task.title')}
           {!!pending.length && (
             <Tooltip
-              label="暂停会让当前用例跑完。终止会停止后续派发，中断当前用例或撤回排队中的请求。未收到确认时可重试终止。"
+              label={t('task.help')}
               side="bottom"
               maxWidth={300}
               portal
@@ -332,7 +357,7 @@ export function TasksPage({ queue, session }: TaskViewProps) {
               <button
                 type="button"
                 className="field-help"
-                aria-label="任务操作说明"
+                aria-label={t('task.actions')}
               >
                 <IconInfoOutlineRegular size={16} />
               </button>
@@ -340,13 +365,15 @@ export function TasksPage({ queue, session }: TaskViewProps) {
           )}
         </h2>
         <div className="task-controls">
-          <DeleteButton
-            kind="历史任务"
-            count={removable.length}
-            kept={jobs.length - removable.length}
-            disabled={loading || !removable.length}
-            onConfirm={() => queue.remove(removable)}
-          />
+          {jobs.length > 0 && (
+            <DeleteButton
+              kind="history"
+              count={removable.length}
+              kept={jobs.length - removable.length}
+              disabled={loading || !removable.length}
+              onConfirm={() => queue.remove(removable)}
+            />
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -354,18 +381,19 @@ export function TasksPage({ queue, session }: TaskViewProps) {
             disabled={loading}
             onClick={() => void queue.reload()}
           >
-            {loading ? '正在读取…' : '刷新任务'}
+            {loading ? t('common.loading') : t('task.refresh')}
           </Button>
         </div>
       </header>
-      {error && <p role="alert">{error}</p>}
-      {!pending.length && !total && !loading && !error && (
-        <div className="task-empty">
-          <p>暂无执行任务</p>
-          <Button variant="primary" onClick={() => navigate(paths.cases)}>
-            选择用例
-          </Button>
-        </div>
+      {error && <p role="alert">{t.message(error)}</p>}
+      {!jobs.length && !loading && !error && (
+        <ListEmptyState
+          badge={<IconPlayOutlineRegular size={16} />}
+          title={t('task.empty')}
+          description={t('task.emptyHint')}
+          action={t('task.choose')}
+          onAction={() => navigate(paths.cases)}
+        />
       )}
       {pending.map(renderCard)}
       {total > 0 && (
@@ -373,7 +401,7 @@ export function TasksPage({ queue, session }: TaskViewProps) {
           <div className="task-history" ref={historyStart}>
             <PageSummary
               {...navigation}
-              count={'历史任务 · ' + total + ' 条'}
+              count={t('task.historyCount', { count: total })}
               first={first}
               last={last}
               loading={loading}
@@ -383,7 +411,7 @@ export function TasksPage({ queue, session }: TaskViewProps) {
           {!loading && (
             <Pagination
               {...navigation}
-              unit="条"
+              unit="items"
               size={size}
               resize={(next) => {
                 setSize(next)

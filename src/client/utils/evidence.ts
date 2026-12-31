@@ -1,20 +1,35 @@
+import { originalText } from '@/shared/messages'
 import { readStepResults } from '@/shared/step-results'
 export { readStepResults } from '@/shared/step-results'
 import type { Report } from '@/types/reports'
 
 // 新报告带有中文原因，旧报告可能只有 DSH 的原始错误。
-export function describeExecutionError(text: string) {
+export function describeExecutionError(text: string, t = originalText) {
   const source = text.trim()
-  const reason =
-    /^(模型通信失败|模型请求超时|DSH 回合未完成)(?:（([\s\S]+)）。)?$/.exec(
-      source,
-    )
-  if (reason) return { title: reason[1], detail: reason[2] ?? '' }
+  for (const key of [
+    'error.transport',
+    'error.timeout',
+    'error.turn',
+  ] as const) {
+    const label = originalText(key)
+    if (source === label) return { title: t(key), detail: '' }
+    if (source.startsWith(label + '（') && source.endsWith('）。')) {
+      const detail = source.slice(label.length + 1, -2)
+      return {
+        title: t(key),
+        detail:
+          detail === originalText('error.unknown')
+            ? t('error.unknown')
+            : detail,
+      }
+    }
+  }
   return {
-    title:
+    title: t(
       source === 'DeepSeek Messages transport failed'
-        ? '模型通信失败'
-        : '执行异常',
+        ? 'error.transport'
+        : 'status.error',
+    ),
     detail: source,
   }
 }
@@ -39,7 +54,7 @@ export function stepPlan(
   return { results, note, reached }
 }
 
-export function evidenceSummary(report: Report) {
+export function evidenceSummary(report: Report, t = originalText) {
   const { text, actions, available, preconditionBlocked } = report
   const { reached } = stepPlan(text, actions.length, preconditionBlocked)
   const saved = new Set(available)
@@ -49,12 +64,14 @@ export function evidenceSummary(report: Report) {
   const remaining = actions.length - reached
   const summary = preconditionBlocked
     ? available.length
-      ? '已保存阻塞现场'
-      : '无现场截图'
-    : '步骤截图 ' + (reached - missing.length) + ' / ' + reached
+      ? t('evidence.blocked')
+      : t('evidence.noImage')
+    : t('evidence.total', { saved: reached - missing.length, total: reached })
   return {
     missing,
-    summary: remaining ? summary + ' · 未执行 ' + remaining + ' 步' : summary,
+    summary: remaining
+      ? summary + ' · ' + t('evidence.skipped', { count: remaining })
+      : summary,
   }
 }
 

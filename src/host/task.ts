@@ -1,8 +1,9 @@
+import { MessageError } from '@/shared/messages'
 import type { SessionLogOffset } from '@deepseek-ai/dsh-session/types'
 import type { ToolExecution } from '@/types/dsh/host'
 
 export async function currentTask(exec: ToolExecution) {
-  if (!exec.agent) throw new Error('请在 CaseRelay 发起任务的会话中提交结果。')
+  if (!exec.agent) throw new MessageError('error.taskSession')
   const { session } = exec.agent
   // A turn may span many tool calls. Walk back by pages only as far as its boundary.
   let end: number | undefined = session.seq
@@ -37,5 +38,5 @@ export async function currentTask(exec: ToolExecution) {
       }
     }
   }
-  throw new Error('请在当前 CaseRelay 任务中调用回传工具。')
+  throw new MessageError('error.taskTool')
 }

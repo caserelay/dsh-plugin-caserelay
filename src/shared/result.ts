@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import type { Receipt } from '@/types/execution'
 
 export const resultToolName = 'caserelay_submit_result'
@@ -12,24 +13,24 @@ export function parseReceipt(input: unknown, count?: number): Receipt {
     typeof value.runId !== 'string' ||
     !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value.runId)
   )
-    throw new Error('请提供当前任务的完整 runId。')
+    throw new MessageError('error.runIdentifier')
   const { preconditionBlocked, cleanupIssue, steps: list } = value
   for (const reason of [preconditionBlocked, cleanupIssue]) {
     if (
       reason !== undefined &&
       (count === undefined || typeof reason !== 'string' || !reason.trim())
     )
-      throw new Error('前置条件阻塞或清理异常仅用于用例验收，须提供具体原因。')
+      throw new MessageError('error.runReason')
   }
   if (preconditionBlocked && (!Array.isArray(list) || list.length))
-    throw new Error('前置条件阻塞时 steps 必须为空数组，不要填充未执行的步骤。')
+    throw new MessageError('error.runBlockedSteps')
   const limit = count ?? 1
   if (
     !Array.isArray(list) ||
     (!list.length && !preconditionBlocked) ||
     list.length > limit
   )
-    throw new Error('请按执行顺序提交 1 至 ' + limit + ' 条记录。')
+    throw new MessageError('error.runLimit', { limit })
   const steps = list.map((step, index) => {
     if (
       !step ||
@@ -37,18 +38,16 @@ export function parseReceipt(input: unknown, count?: number): Receipt {
       typeof step.actual !== 'string' ||
       !step.actual.trim()
     )
-      throw new Error('第 ' + (index + 1) + ' 步缺少有效状态或实际观察。')
+      throw new MessageError('error.runObservation', { index: index + 1 })
     return { status: step.status, actual: step.actual.trim() }
   })
   if (steps.some((s, i) => s.status === 'BLOCKED' && i < steps.length - 1))
-    throw new Error('请只提交到首个阻塞步骤，后续未执行步骤由插件标记。')
+    throw new MessageError('error.runBlockedOrder')
   if (steps.length && steps.every((s) => s.status === 'PASS')) {
     if (steps.length !== limit)
-      throw new Error('全部通过时必须提交全部 ' + limit + ' 步。')
+      throw new MessageError('error.runIncomplete', { limit })
     if (count === undefined && steps[0].actual !== placeholder)
-      throw new Error(
-        '浏览器实测请提交输入框实际占位文字，不一致时应标记 FAIL。',
-      )
+      throw new MessageError('error.runPlaceholder')
   }
   return {
     runId: value.runId,

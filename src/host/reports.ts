@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import { createHash } from 'node:crypto'
 import {
   hubBatchId,
@@ -28,11 +29,11 @@ async function sourceBatch(root: string, report: Report) {
   const { batch } = report.retest
   if (isArchiveBatch(batch)) {
     if (!batch.startsWith(report.environment + '@'))
-      throw new Error('原批次环境不一致。')
+      throw new MessageError('error.envMismatch')
     return batch.split('@')[1]
   }
   const original = await readJob(root, batch)
-  if (!original) throw new Error('找不到原验收批次。')
+  if (!original) throw new MessageError('error.noBatch')
   return hubBatchId(original.created, batch)
 }
 
@@ -49,12 +50,12 @@ async function save(root: string, r: Report) {
       runnable(job).length !== r.total ||
       !sameRetest(row.retest, r.retest))
   )
-    throw new Error('报告与执行计划不匹配。')
-  if (!job && r.total > 1) throw new Error('批量报告缺少执行计划。')
+    throw new MessageError('error.reportMismatch')
+  if (!job && r.total > 1) throw new MessageError('error.noPlan')
   const config = await readProjectText(root, 'config/env/default.json')
   const site = config && JSON.parse(config).site
   if (typeof site !== 'string' || !site.trim())
-    throw new Error('项目缺少站点名称。')
+    throw new MessageError('error.site')
   const batchId = hubBatchId(job?.created ?? r.started, r.batch)
   const originalBatchId = await sourceBatch(root, r)
   const caseKey = r.path.slice(0, -3)
@@ -68,7 +69,7 @@ async function save(root: string, r: Report) {
       existing.originalBatchId !== originalBatchId ||
       existing.platform !== r.platform
     )
-      throw new Error('报告编号冲突。')
+      throw new MessageError('error.reportId')
     if (
       existing.status !== 'unknown' ||
       (r.status === 'unknown' &&
@@ -118,6 +119,7 @@ async function save(root: string, r: Report) {
     note
   const source = await readProjectText(root, 'docs/cases/' + r.path)
   const fields = {
+    source: 'plugin',
     title: r.title,
     caseKey,
     batchId,
@@ -192,8 +194,9 @@ async function summary(
       old.caseKeys.join() !== caseKeys.join() ||
       old.platform !== r.platform)
   )
-    throw new Error('批次编号冲突。')
+    throw new MessageError('error.batchId')
   const fields = {
+    source: 'plugin',
     title: job.title,
     batchId,
     originalBatchId,
@@ -206,7 +209,9 @@ async function summary(
     skipped: job.rows.length - caseKeys.length,
     caseKeys,
   }
-  await writePublished(root, path, markdown(fields))
+  const content = markdown(fields)
+  readMarkdownReport(path, content)
+  await writePublished(root, path, content)
 }
 
 export async function reportCounts(

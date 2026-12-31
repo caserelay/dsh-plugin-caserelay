@@ -1,10 +1,14 @@
+import { useTranslation } from '@/client/i18n'
 import { IconDownloadOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { Screenshot } from '@/client/components/Screenshot'
 import { StepPreview } from '@/client/components/StepEvidence/StepPreview'
 import type { PictureProps } from '@/types/ui/stepEvidence'
 
 export function Picture({ id, steps, src, error }: PictureProps) {
-  const label = steps ? '第 ' + steps.step + ' 步截图' : '前置条件阻塞现场'
+  const t = useTranslation()
+  const label = steps
+    ? t('steps.image', { step: steps.step })
+    : t('steps.blocked')
   return (
     <figure className="step-picture">
       <Screenshot
@@ -23,14 +27,14 @@ export function Picture({ id, steps, src, error }: PictureProps) {
       />
       {src && (
         <figcaption>
-          <span>点击截图查看大图</span>
+          <span>{t('steps.zoom')}</span>
           <a
             href={src}
             download={id + '-' + (steps?.step ?? 'precondition') + '.png'}
-            aria-label={'下载' + label}
+            aria-label={t('common.downloadLabel', { label })}
           >
             <IconDownloadOutlineRegular size={14} />
-            下载截图
+            {t('steps.download')}
           </a>
         </figcaption>
       )}

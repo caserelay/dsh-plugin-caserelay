@@ -22,7 +22,9 @@ export function CaseStageList({
               directory
             )}
           </strong>
-          {renderGroupAction(directory, items.length)}
+          <div className="group-actions">
+            {renderGroupAction(directory, items.length)}
+          </div>
         </header>
         {items.map(renderRow)}
       </section>

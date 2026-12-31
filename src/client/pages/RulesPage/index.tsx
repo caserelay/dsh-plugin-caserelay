@@ -1,16 +1,30 @@
+import { msg } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { useState } from 'react'
-import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  Button,
+  Input,
+  IconPlusOutlineRegular,
+  IconSearchOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { useCatalog } from '@/client/hooks/useCases'
 import { RulePreview } from '@/client/components/RulePreview'
 import { FilterMenu } from '@/client/components/FilterMenu'
+import { ListEmptyState } from '@/client/components/ListEmptyState'
 import { RuleEditor } from './RuleEditor'
 import type { CaseStore, RuleFile } from '@/types/cases'
 
 export function RulesPage({ store }: { store: CaseStore }) {
+  const t = useTranslation()
   const { library, loading, saved, ruleErrors, items } = useCatalog()
   const [editing, edit] = useState<RuleFile | 'new'>()
   const [query, search] = useState('')
   const [group, select] = useState('')
+  const hasRules = library.length > 0
+  function clearFilters() {
+    search('')
+    select('')
+  }
   const groups = [...new Set(library.map((file) => file.key.split('/')[0]))]
   const counts = new Map<string, number>()
   for (const item of items)
@@ -26,57 +40,73 @@ export function RulesPage({ store }: { store: CaseStore }) {
   return (
     <section className="rule-library">
       <header>
-        <h1>业务规则</h1>
-        <Button
-          disabled={loading}
-          variant="primary"
-          onClick={() => edit('new')}
-        >
-          新建规则
-        </Button>
+        <h1>{t('rule.list')}</h1>
+        {(hasRules || ruleErrors.length > 0) && (
+          <Button
+            disabled={loading}
+            variant="primary"
+            onClick={() => edit('new')}
+          >
+            {t('rule.new')}
+          </Button>
+        )}
       </header>
-      <div className="rule-search">
-        <FilterMenu
-          label="规则分组"
-          placeholder="全部分组"
-          value={group}
-          onChange={select}
-          options={groups}
-        />
-        <Input
-          aria-label="搜索规则"
-          placeholder="搜索规则标题、路径或正文"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-      </div>
-      <small>按组自动编号。在用例中设置默认规则，或在执行时临时追加。</small>
+      {hasRules && (
+        <div className="rule-search">
+          <FilterMenu
+            label={t('rule.group')}
+            placeholder={t('rule.allGroups')}
+            value={group}
+            onChange={select}
+            options={groups}
+          />
+          <Input
+            aria-label={t('rule.search')}
+            placeholder={t('rule.searchHint')}
+            value={query}
+            onChange={(e) => search(e.target.value)}
+          />
+        </div>
+      )}
+      {matches.length > 0 && <small>{t('rule.info')}</small>}
       {ruleErrors.map((error) => (
-        <p key={error} role="alert">
-          {error}
+        <p key={t.message(error)} role="alert">
+          {t.message(error)}
         </p>
       ))}
-      {loading ? (
-        <p>正在读取规则…</p>
-      ) : !matches.length ? (
-        <p>
-          {library.length
-            ? '没有匹配的规则。'
-            : '暂无规则。新建后，可在用例中设为默认规则或在执行时临时添加。'}
-        </p>
-      ) : (
+      {loading && <p>{t('rule.loading')}</p>}
+      {!loading && !hasRules && !ruleErrors.length && (
+        <ListEmptyState
+          badge={<IconPlusOutlineRegular size={16} />}
+          title={t('rule.empty')}
+          description={t('rule.emptyHint')}
+          action={t('rule.new')}
+          onAction={() => edit('new')}
+        />
+      )}
+      {!loading && hasRules && !matches.length && (
+        <ListEmptyState
+          badge={<IconSearchOutlineRegular size={16} />}
+          title={t('rule.noMatches')}
+          description={t('rule.tryAgain')}
+          action={t('common.resetFilters')}
+          onAction={clearFilters}
+        />
+      )}
+      {!loading &&
         matches.map((file) => (
           <article key={file.key}>
             <div>
               <RulePreview rule={file} folder={file.key} />
-              <small>{counts.get(file.key) ?? 0} 条用例引用</small>
+              <small>
+                {t('rule.references', { count: counts.get(file.key) ?? 0 })}
+              </small>
             </div>
             <Button size="sm" variant="outline" onClick={() => edit(file)}>
-              编辑
+              {t('common.edit')}
             </Button>
           </article>
-        ))
-      )}
+        ))}
       {editing && (
         <RuleEditor
           groups={groups}
@@ -84,9 +114,8 @@ export function RulesPage({ store }: { store: CaseStore }) {
           close={() => edit(undefined)}
           save={async (input) => {
             await store.saveRule(input)
-            search('')
-            select('')
-            saved(input.rule ? '已保存业务规则。' : '已删除业务规则。')
+            clearFilters()
+            saved(msg(input.rule ? 'rule.saved' : 'rule.deleted'))
           }}
         />
       )}

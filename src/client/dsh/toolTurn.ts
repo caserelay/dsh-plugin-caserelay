@@ -1,3 +1,4 @@
+import { msg, renderNotice, type SystemMessage } from '@/shared/messages'
 import type {
   EventBlock,
   EventEntry,
@@ -74,6 +75,13 @@ export function observeToolResults(
   return stop
 }
 
+function systemResult<T extends 'running' | 'unknown' | 'cancelled' | 'error'>(
+  status: T,
+  notice: SystemMessage,
+) {
+  return { status, notice, text: renderNotice(notice) }
+}
+
 // Read the turn that admitted the queued request. Only a successful tool
 // event can complete it. Assistant text is never interpreted as a result.
 export function readToolTurn(
@@ -90,33 +98,33 @@ export function readToolTurn(
     if (start < 0 && ['turn/end', 'turn/start', 'user/message'].includes(type))
       return
     if (type === 'turn/start')
-      return { status: 'unknown', text: '未收到本次任务的结束事件。' }
+      return systemResult('unknown', msg('error.turnEnd'))
     if (type === 'turn/end') {
       const reason = data.reason
       if (reason?.kind === 'aborted' || reason?.kind === 'interrupted')
-        return { status: 'cancelled', text: '本次任务已中断。' }
+        return systemResult('cancelled', msg('error.interrupted'))
       // 回合异常只能说明执行未完成，业务失败必须来自用例回执。
       if (reason?.kind !== 'completed') {
         const detail = reason?.error?.message?.replace(/[\r\n]+/g, ' ').trim()
-        const reasonText =
+        const title =
           reason?.error?.code === 'TRANSPORT'
-            ? '模型通信失败'
+            ? 'error.transport'
             : reason?.error?.code === 'TIMEOUT'
-              ? '模型请求超时'
-              : 'DSH 回合未完成'
-        return {
-          status: 'error',
-          text:
-            reasonText +
-            '（' +
-            (detail || reason?.error?.code || reason?.kind || '未知原因') +
-            '）。',
-        }
+              ? 'error.timeout'
+              : 'error.turn'
+        return systemResult(
+          'error',
+          msg('notice.turn', {
+            reason: msg(title),
+            detail:
+              detail ||
+              reason?.error?.code ||
+              reason?.kind ||
+              msg('error.unknown'),
+          }),
+        )
       }
-      return {
-        status: 'unknown',
-        text: 'Agent 已结束，但未收到 CaseRelay 工具回传的结果。请检查插件和当前会话。',
-      }
+      return systemResult('unknown', msg('error.receipt'))
     }
     if (
       type !== 'tool/result' &&
@@ -138,5 +146,5 @@ export function readToolTurn(
     )
       return { status: 'submitted', payload }
   }
-  if (start >= 0) return { status: 'running', text: 'Agent 正在执行…' }
+  if (start >= 0) return systemResult('running', msg('status.agentRunning'))
 }

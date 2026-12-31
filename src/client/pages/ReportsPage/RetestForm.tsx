@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -35,10 +37,11 @@ export function RetestForm({
   started,
   cancel,
 }: RetestFormProps) {
+  const t = useTranslation()
   const { page } = useProjectRouter()
   const [prompt, setPrompt] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const form = useRef<HTMLDivElement>(null)
   const { job, task } = index.byReport.get(reports[0].id)!
   const selected = new Map(reports.map((r) => [r.path, r]))
@@ -78,39 +81,37 @@ export function RetestForm({
       )
       started()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '创建复测任务失败。')
+      setError(errorNotice(e, 'error.retest'))
       setBusy(false)
     }
   }
 
   return (
     <div className="retest-form" ref={form}>
-      <section className="run-settings" aria-label="复测设置">
-        <h2>复测设置</h2>
+      <section className="run-settings" aria-label={t('retest.settings')}>
+        <h2>{t('retest.settings')}</h2>
         <RunOptions fixed={task}>
           <div className="batch-tools retest-rules">
             <Checkbox
-              label="沿用原批次规则快照"
+              label={t('retest.reuse')}
               checked={reuse}
               onChange={setReuse}
               disabled={busy}
             />
-            {!reuse && <small>使用用例当前的默认规则，也可追加规则。</small>}
+            {!reuse && <small>{t('retest.defaults')}</small>}
           </div>
           {!reuse && <RulePicker {...picker} />}
-          {unavailable && (
-            <p role="alert">当前用例或规则无法完整读取，请刷新项目。</p>
-          )}
+          {unavailable && <p role="alert">{t('retest.unreadable')}</p>}
           <ExecutionPrompt
             batch={rows.length > 1}
             value={prompt}
             onChange={setPrompt}
             disabled={busy}
-            task={{ ...rows[0].task!, rules: rules.get(rows[0].path) }}
+            tasks={[{ ...rows[0].task!, rules: rules.get(rows[0].path) }]}
           />
           <div className="task-controls">
             <Button onClick={cancel} disabled={busy}>
-              取消
+              {t('common.cancel')}
             </Button>
             <Button
               onClick={() => void start()}
@@ -118,19 +119,22 @@ export function RetestForm({
               icon={<IconPlayOutlineRegular />}
               disabled={busy || unavailable}
             >
-              {busy ? '创建中…' : `开始复测（${rows.length}）`}
+              {busy
+                ? t('common.creating')
+                : t('retest.startHint', { count: rows.length })}
             </Button>
           </div>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{t.message(error)}</p>}
         </RunOptions>
       </section>
 
-      <section className="batch-plan" aria-label="复测清单">
+      <section className="batch-plan" aria-label={t('retest.plan')}>
         <header>
           <h2>
-            复测清单 <span>共 {rows.length} 条</span>
+            {t('retest.plan')}{' '}
+            <span>{t('common.total', { count: rows.length })}</span>
           </h2>
-          <small>上次结果</small>
+          <small>{t('retest.last')}</small>
         </header>
         <ol>
           {rows.map((row) => (

@@ -1,3 +1,4 @@
+import { msg, originalText, errorNotice, MessageError } from '@/shared/messages'
 import {
   awaitingStop,
   canRerun,
@@ -44,7 +45,7 @@ export function planJob(
     seen.add(path)
     for (const [key, rule] of Object.entries(task?.rules ?? {})) {
       if (rules[key] && !sameRule(rules[key], rule))
-        throw new Error('同一业务规则存在不同版本，请刷新项目。')
+        throw new MessageError('error.ruleVersion')
       rules[key] = rule
     }
     // Keep only the origin, never copy query strings or workspace configuration.
@@ -81,7 +82,7 @@ export function planJob(
 }
 
 function message(e: unknown) {
-  return e instanceof Error ? e.message : '任务更新失败。'
+  return errorNotice(e, 'error.updateTask')
 }
 
 export class TaskQueue {
@@ -168,7 +169,10 @@ export class TaskQueue {
         scheduled,
         reports,
         loading: false,
-        error: errors.concat(history.errors).join('、'),
+        error:
+          errors.length || history.errors.length
+            ? errors.concat(history.errors)
+            : '',
       })
       this.tick(true)
     })
@@ -192,7 +196,7 @@ export class TaskQueue {
   ) =>
     this.enqueue(async () => {
       if (!this.connected || this.state.loading)
-        throw new Error('请等待任务加载完成。')
+        throw new MessageError('error.loadingTasks')
       const job = planJob(title, kind, rows, extraPrompt)
       const targets = runnable(job)
       const duplicate = this.state.jobs.find(
@@ -217,7 +221,7 @@ export class TaskQueue {
     this.enqueue(
       async () => {
         if (!this.connected || this.state.loading)
-          throw new Error('请等待任务加载完成。')
+          throw new MessageError('error.loadingTasks')
         const { jobs, reports } = this.state
         const { source, rows } = retestPlan(indexRetests(jobs, reports), ids)
         if (isArchiveBatch(source.id)) {
@@ -239,23 +243,26 @@ export class TaskQueue {
               JSON.stringify(task.expected) !==
                 JSON.stringify(row.task!.expected)
             )
-              throw new Error(
-                '共享报告与本机用例或环境不一致，请重新发起验收。',
-              )
+              throw new MessageError('error.retestMismatch')
             row.task = { ...task, rules: row.task!.rules }
           }
         }
         if (current)
           for (const row of rows) {
             if (!current.has(row.path))
-              throw new Error('请刷新后检查用例规则。')
+              throw new MessageError('error.checkRules')
             row.task = { ...row.task!, rules: current.get(row.path) }
           }
         // 整批先核对一次，派发每条用例时仍要核对，避免复测到不同版本。
         for (const row of rows) await this.session.verifyTarget(row.task!)
-        if (!this.connected) throw new Error('面板已关闭，未创建复测任务。')
+        if (!this.connected) throw new MessageError('error.retestClosed')
         return this.schedule({
-          ...planJob('复测 · ' + source.title, 'batch', rows, extraPrompt),
+          ...planJob(
+            originalText('notice.retest', { title: source.title }),
+            'batch',
+            rows,
+            extraPrompt,
+          ),
           reuseRules: !current,
         })
       },
@@ -268,7 +275,7 @@ export class TaskQueue {
     this.enqueue(
       async () => {
         if (!this.connected || this.state.loading)
-          throw new Error('请等待任务加载完成。')
+          throw new MessageError('error.loadingTasks')
         const { jobs, reports } = this.state
         const source = jobs.find((job) => job.id === batch)
         const history = indexRetests(jobs, reports).byReport.get(id)
@@ -280,14 +287,14 @@ export class TaskQueue {
           !canRerun(history.latest.status) ||
           history.pending
         )
-          throw new Error('该用例已有新结果或正在重新执行，请刷新任务。')
+          throw new MessageError('error.rerunActive')
 
         const row = rerunRow(source, id)
         await this.session.verifyTarget(row.task)
-        if (!this.connected) throw new Error('面板已关闭，未创建单条任务。')
+        if (!this.connected) throw new MessageError('error.singleClosed')
         return this.schedule({
           ...planJob(
-            '重新执行 · ' + row.title,
+            originalText('notice.rerun', { title: row.title }),
             'single',
             [row],
             jobPrompt(source),
@@ -302,7 +309,7 @@ export class TaskQueue {
 
   private async schedule(job: Job) {
     await this.session.dependencies.requireReady()
-    if (!this.connected) throw new Error('面板已关闭，未创建任务。')
+    if (!this.connected) throw new MessageError('error.taskClosed')
     await this.session.jobs.save(job)
     this.update({
       jobs: [job, ...this.state.jobs],
@@ -318,13 +325,13 @@ export class TaskQueue {
       async () => {
         const targets = Array.isArray(target) ? target : [target]
         if (!this.connected || this.state.loading || !targets.length)
-          throw new Error('任务已变化，请刷新后重试。')
+          throw new MessageError('error.taskChanged')
         const current = new Map(this.state.jobs.map((job) => [job.id, job]))
         for (const { id, revision } of targets) {
           const job = current.get(id)
           if (!job || job.revision !== revision)
-            throw new Error('任务已变化，请刷新后重试。')
-          if (jobPending(job)) throw new Error('请先完成或终止任务。')
+            throw new MessageError('error.taskChanged')
+          if (jobPending(job)) throw new MessageError('error.taskActive')
           current.delete(id)
         }
         try {
@@ -341,10 +348,13 @@ export class TaskQueue {
           this.update({
             jobs,
             reports: Object.fromEntries(history.reports.map((r) => [r.id, r])),
-            error: history.errors.join('、'),
+            error: history.errors.length ? history.errors : '',
           })
         } catch (e) {
-          this.update({ jobs, error: '任务已删除，请刷新报告。' + message(e) })
+          this.update({
+            jobs,
+            error: msg('notice.taskRemoved', { reason: message(e) }),
+          })
         }
       },
       () => {
@@ -368,7 +378,7 @@ export class TaskQueue {
         // 先持久化停止派发，即使 DSH 暂时无法取消也不能执行下一条。
         const stopped = await this.save(job, {
           state: 'stopped',
-          note: run ? '已停止后续派发，正在终止当前用例。' : '',
+          note: run ? msg('task.stoppingCurrent') : '',
         })
         if (run) {
           const result = await this.session
@@ -380,14 +390,14 @@ export class TaskQueue {
               rows: stopped.rows.map((row) =>
                 row.run?.id === run.id ? { ...row, run: undefined } : row,
               ),
-              note: '已从 DSH 队列撤回该用例，未开始执行。',
+              note: msg('task.withdrawn'),
             })
           } else {
             await this.save(stopped, {
               note:
                 result === 'requested'
-                  ? '已请求中断当前用例，等待 DSH 确认。'
-                  : '已停止后续派发，尚未确认当前用例是否结束。请切回原会话后重试终止。',
+                  ? msg('task.stopRequested')
+                  : msg('task.stopUnconfirmed'),
             })
           }
         }
@@ -431,7 +441,7 @@ export class TaskQueue {
         acceptancePrompt(id, task),
         task,
         async (requestId) => {
-          if (!this.connected) throw new Error('面板已关闭，未发送用例。')
+          if (!this.connected) throw new MessageError('task.notSent')
           const run = {
             id,
             started: Date.now(),
@@ -441,19 +451,22 @@ export class TaskQueue {
           checkpoint = await this.save(job, {
             rows: job.rows.map((r) => (r === row ? { ...r, run } : r)),
           })
-          if (!this.connected) throw new Error('面板已关闭。')
+          if (!this.connected) throw new MessageError('task.closed')
         },
       )
     } catch (e) {
       if (checkpoint) {
         await this.save(checkpoint, {
           state: 'paused',
-          note: message(e) + ' 提交状态不明，请核对原会话。不会自动重发。',
+          note: msg('notice.uncertain', { reason: message(e) }),
         })
       } else {
         await this.save(job, {
           state: 'paused',
-          note: row.path + ' · ' + message(e),
+          note: msg('notice.context', {
+            context: row.path,
+            reason: message(e),
+          }),
         })
       }
     }
@@ -476,7 +489,7 @@ export class TaskQueue {
     if (!run || !task) return
     let report: Report | undefined = this.state.reports[run.id]
     if (report && !matchesRun(report, job, row))
-      throw new Error('报告与执行计划不匹配。')
+      throw new MessageError('error.reportMismatch')
     if (!report || retry) {
       let answer =
         run.sessionId === this.session.sessionId
@@ -515,7 +528,7 @@ export class TaskQueue {
         answer,
       )
       if (!result.saved)
-        throw new Error(result.warning || '报告未保存，请刷新任务。')
+        throw new MessageError(result.warning || 'error.unsavedReport')
       if (
         retry &&
         result.saved.status === 'unknown' &&
@@ -553,10 +566,10 @@ export class TaskQueue {
       note:
         state === 'paused' && pause
           ? report.cleanupIssue
-            ? '上条用例的数据清理未完成，请核对残留数据后再继续。'
+            ? msg('task.cleanup')
             : status === 'error'
-              ? '上条用例执行异常。点击「继续」将从下一条用例开始。'
-              : '请核对上条结果，确认后可继续剩余用例。'
+              ? msg('task.executionError')
+              : msg('task.checkLast')
           : '',
     })
   }

@@ -1,10 +1,11 @@
+import { msg, originalText, MessageError } from '@/shared/messages'
 import {
   parseReceipt,
   resultToolName,
   resultInstruction,
   placeholder,
 } from '@/shared/result'
-import { insideWorkspace, workspaceLocation } from '@/client/dsh/project'
+import { readWorkspaceBytes } from '@/client/dsh/project'
 import { readToolTurn } from '@/client/dsh/toolTurn'
 import type { ClientContext, FileEntry } from '@/types/dsh/client'
 import type { EventEntry } from '@/types/dsh/events'
@@ -77,7 +78,8 @@ export function receiptResult(
   } catch {
     return {
       status: 'unknown',
-      text: '工具回传的步骤或观察无效，请核对任务。',
+      notice: msg('error.invalidResult'),
+      text: originalText('error.invalidResult'),
     }
   }
 }
@@ -90,27 +92,26 @@ export async function readScreenshot(
   asset?: string,
 ) {
   if (step !== undefined && (!Number.isSafeInteger(step) || step < 1))
-    throw new Error('无效步骤。')
-  if (!asset && !/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
+    throw new MessageError('error.invalidStep')
+  if (!asset && !/^[a-f0-9-]{36}$/.test(id))
+    throw new MessageError('error.taskId')
   const root = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
   const path = asset ? 'docs/reports/env/' + asset : evidencePath(id, step)
-  const reply = await ctx.remote.workspaceFiles.readBytes(
+  const reply = await readWorkspaceBytes(
+    ctx.remote.workspaceFiles,
     sessionId,
-    workspaceLocation(root, path),
-    {},
+    root,
+    path,
+    5 * 1024 * 1024,
   )
-  if (!reply.ok) throw new Error('未能读取本次截图，请确认 Agent 已保存文件。')
-  const { data, eof, absolutePath } = reply.value
+  if (!reply.ok) throw new MessageError('error.stepImage')
+  const { data } = reply.value
   const jpeg = asset && /\.jpe?g$/i.test(asset)
   if (
-    !root ||
-    !insideWorkspace(root, absolutePath, path) ||
-    !eof ||
-    data.length > 5 * 1024 * 1024 ||
     !(jpeg ? [255, 216, 255] : [137, 80, 78, 71, 13, 10, 26, 10]).every(
       (byte, i) => data[i] === byte,
     )
   )
-    throw new Error('截图路径或 PNG 文件无效。')
+    throw new MessageError('error.invalidImage')
   return new Blob([data], { type: jpeg ? 'image/jpeg' : 'image/png' })
 }

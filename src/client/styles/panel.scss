@@ -10,6 +10,13 @@
 @use "./detail";
 @use "./reports";
 
+.caserelay-panel:lang(en) {
+  --case-option-width: 260px;
+  --run-title-width: max-content;
+  --generation-label-width: 136px;
+  --detail-label-width: 148px;
+}
+
 .caserelay-panel .delete-entry:is(:hover, :focus-visible),
 .caserelay-delete-content [role="alert"] {
   color: var(--dsw-alias-state-error-primary, #c64343);
@@ -75,6 +82,66 @@ button.caserelay-confirm-delete {
     margin-bottom: 24px;
     padding-bottom: 16px;
     border-bottom: 1px solid var(--dsw-alias-border-l4);
+  }
+  .list-empty {
+    padding: clamp(48px, 8cqw, 88px) 16px;
+    text-align: center;
+    h3 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 600;
+    }
+    p {
+      margin: 6px auto 20px;
+      font-size: 14px;
+      color: var(--dsw-alias-label-secondary);
+      opacity: 1;
+      text-wrap: balance;
+    }
+    button {
+      padding-inline: 20px;
+    }
+  }
+  .list-empty-icon {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 60px;
+    margin: 0 auto 22px;
+    color: var(--case-link);
+    &::before,
+    &::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 12px;
+      border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    }
+    &::before {
+      z-index: -2;
+      transform: translate(-6px, -3px) rotate(-12deg);
+      background: color-mix(in srgb, currentColor 10%, transparent);
+    }
+    &::after {
+      z-index: -1;
+      background: var(--dsw-alias-bg-layer-1);
+      box-shadow: 0 4px 12px color-mix(in srgb, currentColor 10%, transparent);
+    }
+    span {
+      position: absolute;
+      right: -9px;
+      bottom: -5px;
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid var(--dsw-alias-bg-layer-1);
+      color: white;
+      background: var(--case-link);
+    }
   }
   .execution-title {
     display: flex;
@@ -201,6 +268,7 @@ button.caserelay-confirm-delete {
   }
   [role="alert"] {
     color: #d15836;
+    white-space: pre-line;
   }
 }
 .caserelay-panel .check-result {
@@ -337,20 +405,6 @@ button.caserelay-confirm-delete {
   }
 }
 .caserelay-panel {
-  .step-card {
-    border: 1px solid var(--dsw-alias-border-l4);
-    border-radius: var(--dsw-radius-md);
-    padding: 14px;
-    margin-bottom: 12px;
-    header,
-    label {
-      margin-bottom: 10px;
-    }
-    p:last-child,
-    label:last-child {
-      margin-bottom: 0;
-    }
-  }
   .task-text {
     white-space: pre-wrap;
   }

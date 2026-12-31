@@ -4,10 +4,16 @@ import { matchPath } from 'react-router'
 import {
   caseListPage,
   paths,
+  projectHome,
   matchPage,
   detailRoute,
   editRoute,
 } from '@/client/router/routes'
+
+test('项目首页指向任务中心，全部用例仍有独立入口', () => {
+  assert.equal(matchPage(projectHome).page, 'tasks')
+  assert.equal(matchPage(paths.cases).page, 'cases')
+})
 
 test('detail and edit routes preserve the entire case path', () => {
   for (const path of [

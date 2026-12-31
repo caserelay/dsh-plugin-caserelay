@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 export function validGroup(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -19,8 +20,8 @@ export function validRuleKey(value: unknown): value is string {
 export function readRuleKeys(value: unknown): string[] {
   if (value === undefined) return []
   if (!Array.isArray(value) || !value.every(validRuleKey))
-    throw new Error('rules 应为相对路径数组，例如 [tasks/RULE-0001]。')
+    throw new MessageError('error.ruleRefs')
   if (new Set(value).size !== value.length)
-    throw new Error('rules 中的业务规则不能重复。')
+    throw new MessageError('error.duplicateRule')
   return value
 }

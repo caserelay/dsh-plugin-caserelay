@@ -1,15 +1,16 @@
+import type { LocaleService } from '@/types/dsh/client'
+import { useLocale } from '@/client/i18n'
 import logo from '../../../icon.svg'
 import { useEffect, useSyncExternalStore } from 'react'
 import type { SessionStore } from '@/client/dsh/session'
 import type { SidebarIconProps } from '@/types/ui/project'
 
-export function createSidebarIcon({
-  activity,
-  active,
-  subscribe,
-  events,
-}: SessionStore) {
+export function createSidebarIcon(
+  { activity, active, subscribe, events }: SessionStore,
+  locale: LocaleService,
+) {
   return function SidebarIcon({ size }: SidebarIconProps) {
+    const t = useLocale(locale)
     const sessionId = useSyncExternalStore(subscribe, active)
     const task = useSyncExternalStore(activity.subscribe, activity.snapshot)
     const running = task && task.sessionId === sessionId
@@ -37,8 +38,8 @@ export function createSidebarIcon({
         {running && (
           <span
             role="img"
-            aria-label="有任务正在执行"
-            title="有任务正在执行"
+            aria-label={t('nav.running')}
+            title={t('nav.running')}
             style={{
               position: 'absolute',
               top: -1,

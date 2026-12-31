@@ -25,8 +25,7 @@
   .task-center .list-pagination {
     padding-top: 0;
   }
-  .task-card,
-  .task-empty {
+  .task-card {
     --task-padding: clamp(14px, 2cqw, 20px);
     --task-line: 1px solid var(--dsw-alias-border-l4);
     display: grid;
@@ -35,10 +34,6 @@
     padding: var(--task-padding);
     border: var(--task-line);
     border-radius: 14px;
-  }
-  .task-empty {
-    justify-items: center;
-    padding: 64px 16px;
   }
   .task-heading {
     flex: 1 1 260px;

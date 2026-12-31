@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { textOptions } from '@/client/utils/caseFilters'
 import {
   Button,
@@ -9,6 +10,7 @@ import { useRef, useState } from 'react'
 import type { FilterMenuProps } from '@/types/ui/common'
 
 export function FilterMenu(props: FilterMenuProps) {
+  const t = useTranslation()
   const { label, multiple, options, value, onChange } = props
   const trigger = useRef<HTMLButtonElement>(null)
   const clearable = props.clearable !== false && value.length > 0
@@ -29,7 +31,9 @@ export function FilterMenu(props: FilterMenuProps) {
       ? selected[0] + ' +' + (selected.length - 1)
       : selected[0] || all
     : value || all
-  const title = multiple ? selected.join('、') : value
+  const title = multiple
+    ? selected.join(t.locale === 'zh-CN' ? '、' : ', ')
+    : value
   function close() {
     setOpen(false)
     setQuery('')
@@ -49,7 +53,7 @@ export function FilterMenu(props: FilterMenuProps) {
             type="button"
             variant="outline"
             size="sm"
-            aria-label={title ? label + '，' + title : all}
+            aria-label={title ? label + ' · ' + title : all}
             title={title || undefined}
             aria-haspopup="menu"
             aria-expanded={open}
@@ -65,8 +69,8 @@ export function FilterMenu(props: FilterMenuProps) {
             <Button
               className="filter-clear"
               size="sm"
-              aria-label={'清空' + label}
-              title={'清空' + label}
+              aria-label={t('choice.clear', { label })}
+              title={t('choice.clear', { label })}
               onClick={() => {
                 if (multiple) onChange([])
                 else onChange('')
@@ -85,11 +89,11 @@ export function FilterMenu(props: FilterMenuProps) {
       search={
         choices.length > 8
           ? {
-              label: '搜索' + label,
+              label: t('filter.search', { label }),
               value: query,
               onChange: setQuery,
-              clearLabel: '清空',
-              emptyMessage: '没有匹配的' + label,
+              clearLabel: t('common.clear'),
+              emptyMessage: t('filter.empty', { label }),
             }
           : undefined
       }

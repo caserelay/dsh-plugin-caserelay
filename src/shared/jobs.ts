@@ -1,3 +1,4 @@
+import { isNotice, MessageError } from '@/shared/messages'
 import { validRuleKey } from './rule-refs'
 import { validFolder, caseFile } from '@/shared/cases'
 import { ruleFolder, validRule } from '@/shared/rules'
@@ -79,7 +80,7 @@ export function canRerun(status: JobRow['status']) {
 export function rerunRow(source: Job, runId: string) {
   const row = source.rows.find((item) => item.run?.id === runId)
   if (!row?.task || !canRerun(row.status))
-    throw new Error('只能重新执行待核实或执行异常的用例，请刷新任务。')
+    throw new MessageError('error.rerunOnly')
   return {
     path: row.path,
     title: row.title,
@@ -100,7 +101,14 @@ function validRow(row: JobRow) {
     return false
   const { task, run, status } = row
   if (!task)
-    return text(row.reason) && !run && !status && row.retest === undefined
+    return (
+      (typeof row.reason === 'string'
+        ? text(row.reason)
+        : isNotice(row.reason)) &&
+      !run &&
+      !status &&
+      row.retest === undefined
+    )
   const env = task.environment
   return (
     !row.reason &&
@@ -143,7 +151,7 @@ function validRow(row: JobRow) {
 export function parseJob(value: unknown): Job {
   const job = value as Job
   const invalid = () => {
-    throw new Error('执行计划无效，请重新读取用例和环境。')
+    throw new MessageError('error.plan')
   }
   if (
     !job ||
@@ -151,7 +159,7 @@ export function parseJob(value: unknown): Job {
     !reportId.test(job.id) ||
     !text(job.title) ||
     (job.extraPrompt !== undefined && typeof job.extraPrompt !== 'string') ||
-    typeof job.note !== 'string' ||
+    !isNotice(job.note) ||
     !Number.isSafeInteger(job.revision) ||
     job.revision < 1 ||
     !Number.isSafeInteger(job.created) ||

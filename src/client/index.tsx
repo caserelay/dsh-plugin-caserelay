@@ -1,9 +1,11 @@
+import { dictionaries } from '@/client/i18n'
 import { createMainPanel } from '@/client/layouts/MainPanel'
 import { createSidebarIcon } from '@/client/layouts/SidebarIcon'
 import { createSessionStore } from '@/client/dsh/session'
 import type { ClientContext } from '@/types/dsh/client'
 
 export const inject = [
+  'locale',
   'slots',
   'remote',
   'remote.commands',
@@ -16,6 +18,10 @@ export const inject = [
   'layout',
 ]
 export function apply(ctx: ClientContext) {
+  ctx.effect(
+    () => ctx.locale.register('caserelay', dictionaries),
+    'CaseRelay translations',
+  )
   const sessions = createSessionStore(ctx)
   ctx.slots.inject('main', () =>
     ctx.slots.register(
@@ -31,7 +37,7 @@ export function apply(ctx: ClientContext) {
         order: 10,
         label: () => 'CaseRelay',
       },
-      createSidebarIcon(sessions),
+      createSidebarIcon(sessions, ctx.locale),
     ),
   )
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   IconFolderOpenOutlineRegular,
   SegmentedControl,
@@ -5,7 +6,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useId } from 'react'
 import { ChoiceInput } from '@/client/components/ChoiceInput'
-import { stageLabels, textOptions } from '@/client/utils/caseFilters'
+import { textOptions } from '@/client/utils/caseFilters'
 import type { CaseTargetProps } from '@/types/ui/cases'
 
 export function CaseDestination({
@@ -16,22 +17,23 @@ export function CaseDestination({
   busy,
   children,
 }: CaseTargetProps) {
+  const t = useTranslation()
   const stageId = useId()
   const tabId = stageId + '-' + target.stage
   return (
     <>
       <div className="case-stage">
-        <span>测试阶段</span>
+        <span>{t('case.stage')}</span>
         {locked ? (
-          <Tag>{stageLabels[target.stage]}</Tag>
+          <Tag>{t(`stage.${target.stage}`)}</Tag>
         ) : (
           <SegmentedControl
             id={stageId}
-            label="测试阶段"
+            label={t('case.stage')}
             value={target.stage}
             options={[
-              { value: 'jira', label: stageLabels.jira },
-              { value: 'regression', label: stageLabels.regression },
+              { value: 'jira', label: t('stage.jira') },
+              { value: 'regression', label: t('stage.regression') },
             ]}
             disabled={busy}
             onChange={(stage) => change({ ...target, stage })}
@@ -45,7 +47,11 @@ export function CaseDestination({
         aria-labelledby={locked ? undefined : tabId}
       >
         {target.stage === 'regression' && (
-          <div className="editor-folders" role="group" aria-label="回归目录">
+          <div
+            className="editor-folders"
+            role="group"
+            aria-label={t('case.regressionFolder')}
+          >
             <CaseFolders
               target={target}
               folders={folders}
@@ -54,12 +60,12 @@ export function CaseDestination({
             />
             <p className="folder-preview">
               <IconFolderOpenOutlineRegular size={15} />
-              保存目录
+              {t('case.folder')}
               <span>
                 regression<span>/</span>
-                {target.module || <span>业务模块</span>}
+                {target.module || <span>{t('case.module')}</span>}
                 <span>/</span>
-                {target.feature || <span>子功能</span>}
+                {target.feature || <span>{t('case.feature')}</span>}
               </span>
             </p>
           </div>
@@ -76,6 +82,7 @@ export function CaseFolders({
   change,
   busy,
 }: Pick<CaseTargetProps, 'target' | 'folders' | 'change' | 'busy'>) {
+  const t = useTranslation()
   const paths = folders.map((folder) => folder.split('/'))
   const modules = textOptions(paths.map((parts) => parts[1]))
   const features = textOptions(
@@ -87,10 +94,10 @@ export function CaseFolders({
     <div className="case-folders">
       <ChoiceInput
         folder
-        label="业务模块"
-        help="选择已有模块，或输入新的模块名。可用小写字母和数字，单词之间用连字符分隔，例如 order-list。"
+        label={t('case.module')}
+        help={t('case.moduleHelp')}
         placeholder={
-          modules.length ? '选择或输入模块名，如 tasks' : '输入模块名，如 tasks'
+          modules.length ? t('case.moduleSelect') : t('case.moduleEnter')
         }
         disabled={busy}
         options={modules}
@@ -100,14 +107,14 @@ export function CaseFolders({
       <ChoiceInput
         folder
         key={target.module}
-        label="子功能名"
-        help="选择模块下已有的子功能，或用小写字母、数字和连字符新建。切换业务模块后需重新选择子功能。"
+        label={t('case.featureName')}
+        help={t('case.featureHelp')}
         placeholder={
           !target.module
-            ? '请先选择或输入业务模块'
+            ? t('case.moduleFirst')
             : features.length
-              ? '选择或输入子功能名，如 edit-title'
-              : '输入子功能名，如 edit-title'
+              ? t('case.featureSelect')
+              : t('case.featureEnter')
         }
         disabled={busy}
         options={features}

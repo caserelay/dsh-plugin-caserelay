@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { CaseContext, useCases } from '@/client/hooks/useCases'
 import { TasksPage } from '@/client/pages/TasksPage'
 import { ReportsPage } from '@/client/pages/ReportsPage'
@@ -5,7 +6,7 @@ import { Navigate } from 'react-router'
 import { EnvironmentsPage } from '@/client/pages/EnvironmentsPage'
 import { ConnectionPage } from '@/client/pages/ConnectionPage'
 import { CaseRoutes } from '@/client/router/CaseRoutes'
-import { paths } from '@/client/router/routes'
+import { projectHome } from '@/client/router/routes'
 import { useProjectRouter } from '@/client/router/useProjectRouter'
 import type { ProjectRoutesProps } from '@/types/ui/routes'
 
@@ -18,6 +19,7 @@ export function ProjectRoutes({
   scrollToTop,
   save,
 }: ProjectRoutesProps) {
+  const t = useTranslation()
   const { page, origin, listPage } = useProjectRouter()
   // 从报告查看、编辑用例时保留列表，避免丢失筛选、展开状态和当前截图。
   const reportPage =
@@ -39,7 +41,7 @@ export function ProjectRoutes({
         (session && queue ? (
           <TasksPage session={session} queue={queue} />
         ) : (
-          <p>请先打开项目会话。</p>
+          <p>{t('error.noSession')}</p>
         ))}
       {(reportPage === 'reports' || reportPage === 'exceptions') &&
         (session && queue ? (
@@ -51,10 +53,14 @@ export function ProjectRoutes({
             scrollToTop={scrollToTop}
           />
         ) : (
-          <p>请先打开项目会话。</p>
+          <p>{t('error.noSession')}</p>
         ))}
-      {!page && <Navigate replace to={paths.cases} />}
-      <section hidden={!casesActive} aria-label="测试用例" id="cr-cases-panel">
+      {!page && <Navigate replace to={projectHome} />}
+      <section
+        hidden={!casesActive}
+        aria-label={t('cases.title')}
+        id="cr-cases-panel"
+      >
         {cases && (
           <CaseRoutes
             queue={queue}
@@ -67,7 +73,7 @@ export function ProjectRoutes({
       </section>
       <section
         hidden={page !== 'environments'}
-        aria-label="测试环境"
+        aria-label={t('nav.environments')}
         id="cr-env-panel"
         className="project-environments"
       >

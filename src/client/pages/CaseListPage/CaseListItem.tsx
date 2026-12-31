@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   Checkbox,
@@ -7,15 +8,8 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { DeleteButton } from '@/client/components/DeleteButton'
 import { CaseReferences } from '@/client/components/CaseReferences'
-import { stageLabels, stageOf } from '@/client/utils/caseFilters'
+import { stageOf } from '@/client/utils/caseFilters'
 import type { CaseListItemProps } from '@/types/ui/cases'
-
-const updateTime = new Intl.DateTimeFormat('zh-CN', {
-  dateStyle: 'short',
-  timeStyle: 'medium',
-  timeZone: 'Asia/Shanghai',
-  hour12: false,
-})
 
 export function CaseListItem({
   item,
@@ -28,27 +22,28 @@ export function CaseListItem({
   onCategory,
   onTag,
 }: CaseListItemProps) {
+  const t = useTranslation()
   const tags = [...new Set(item.tags)]
   const stage = stageOf(item.path)
   return (
     <article className="case-row" data-checked={checked}>
       <Checkbox
         className="case-pick"
-        label={'选择 ' + item.title}
-        title={'选择 ' + item.path}
+        label={t('common.select') + ' ' + item.title}
+        title={t('common.select') + ' ' + item.path}
         checked={checked}
         onChange={onCheck}
       />
       <div className="case-heading">
         <h2>
-          <button type="button" onClick={onOpen} title="查看用例详情">
+          <button type="button" onClick={onOpen} title={t('case.viewDetails')}>
             {item.title}
           </button>
         </h2>
         <CaseReferences item={item} showJira={!grouped || stage !== 'jira'} />
         {!grouped && (
           <Tag tone={stage === 'jira' ? 'info' : 'success'}>
-            {stageLabels[stage]}
+            {t(`stage.${stage}`)}
           </Tag>
         )}
       </div>
@@ -59,7 +54,7 @@ export function CaseListItem({
               <button
                 key={tag}
                 type="button"
-                aria-label={'查看标签 ' + tag}
+                aria-label={t('case.viewTag') + ' ' + tag}
                 onClick={() => onTag(tag)}
               >
                 <Tag tone="info">{tag}</Tag>
@@ -69,23 +64,24 @@ export function CaseListItem({
         )}
         {item.createdAt ? (
           <span>
-            创建于 <time dateTime={item.createdAt}>{item.createdAt}</time>
+            {t('case.created')}{' '}
+            <time dateTime={item.createdAt}>{item.createdAt}</time>
           </span>
         ) : (
-          <span>日期未记录</span>
+          <span>{t('case.unknownDate')}</span>
         )}
         {item.lastUpdated !== undefined && (
           <span>
-            最后更新{' '}
+            {t('case.updated')}{' '}
             <time dateTime={new Date(item.lastUpdated).toISOString()}>
-              {updateTime.format(item.lastUpdated)}
+              {t.updatedAt.format(item.lastUpdated)}
             </time>
           </span>
         )}
         <button
           type="button"
           className="case-category"
-          aria-label={'查看分类 ' + item.category}
+          aria-label={t('case.viewCategory') + ' ' + item.category}
           onClick={() => onCategory(item.category)}
         >
           <IconFolderOpenOutlineRegular size={14} />
@@ -102,22 +98,22 @@ export function CaseListItem({
           <Button
             size="sm"
             variant="outline"
-            aria-label={'查看用例 ' + item.path}
+            aria-label={t('case.view') + ' ' + item.path}
             onClick={onOpen}
           >
-            查看用例
+            {t('case.view')}
           </Button>
         )}
         <Button
           size="sm"
           icon={<IconEditOutlineRegular />}
-          aria-label={'编辑 ' + item.path}
+          aria-label={t('common.edit') + ' ' + item.path}
           onClick={onEdit}
         >
-          编辑
+          {t('common.edit')}
         </Button>
         <DeleteButton
-          kind="用例"
+          kind="case"
           title={item.title}
           detail={item.path}
           onConfirm={onDelete}

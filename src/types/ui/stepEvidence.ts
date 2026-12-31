@@ -20,6 +20,7 @@ export interface LiveStepsProps extends StepEvidenceProps {
 export interface StepGalleryProps extends StepEvidenceProps, ExecutionNotes {
   available: number[]
   text: string
+  systemNote?: boolean
 }
 
 export type StepSelection = number | 'all' | 'precondition'

@@ -1,9 +1,11 @@
+import { useTranslation } from '@/client/i18n'
 import { Tag, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives'
 import { caseId } from '@/client/utils/caseFilters'
 import { platformOptions } from '@/shared/cases'
 import type { CaseReferencesProps } from '@/types/ui/cases'
 
 export function CaseReferences({ item, showJira = true }: CaseReferencesProps) {
+  const t = useTranslation()
   const key = item.path.slice(0, -3)
   const { copied, onCopy } = useClipboardCopy(key)
   return (
@@ -12,12 +14,12 @@ export function CaseReferences({ item, showJira = true }: CaseReferencesProps) {
         type="button"
         className="case-id"
         title={key}
-        aria-label={'复制 caseKey ' + key}
+        aria-label={t('case.copyKey') + ' ' + key}
         onClick={onCopy}
       >
-        {copied ? '已复制' : caseId(item.path)}
+        {copied ? t('common.copied') : caseId(item.path)}
       </button>
-      <span className="case-platforms" aria-label="适用平台">
+      <span className="case-platforms" aria-label={t('case.platform')}>
         {platformOptions
           .filter((p) => item.platforms.includes(p))
           .map((p) => (
@@ -47,7 +49,7 @@ export function CaseReferences({ item, showJira = true }: CaseReferencesProps) {
               {p.toUpperCase()}
             </span>
           ))}
-        {!item.platforms.length && <Tag>未指定</Tag>}
+        {!item.platforms.length && <Tag>{t('common.unspecified')}</Tag>}
       </span>
       {showJira &&
         item.jira &&

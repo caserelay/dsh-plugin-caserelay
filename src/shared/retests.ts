@@ -1,7 +1,8 @@
+import { originalText, MessageError } from '@/shared/messages'
 import { addArchiveHistory } from './archive'
 import { reportId } from './reports'
 import { canRerun, jobPending, jobTask, runnable } from '@/shared/jobs'
-import { outcomes, sameRetest, summarizeOutcomes } from '@/shared/reports'
+import { sameRetest, summarizeOutcomes } from '@/shared/reports'
 import { sameRules } from '@/shared/rules'
 import type { Acceptance } from '@/types/execution'
 import type { Job, JobRow } from '@/types/jobs'
@@ -157,7 +158,11 @@ export function acceptanceResult(job: Job, index: RetestIndex) {
   return acceptanceOverview(job, index).result
 }
 
-export function acceptanceOverview(job: Job, index: RetestIndex) {
+export function acceptanceOverview(
+  job: Job,
+  index: RetestIndex,
+  t = originalText,
+) {
   const rows = job.sharedPlan ? job.rows : runnable(job)
   const effective = rows.map((row) => {
     const history = row.run
@@ -171,6 +176,7 @@ export function acceptanceOverview(job: Job, index: RetestIndex) {
   const result = summarizeOutcomes(
     effective,
     effective.some((item) => !item.status),
+    t,
   )
   const skipped = job.sharedPlan?.skipped ?? job.rows.length - rows.length
   const issue = (['error', 'blocked', 'unknown'] as const).find((status) =>
@@ -178,19 +184,21 @@ export function acceptanceOverview(job: Job, index: RetestIndex) {
   )
   const label =
     result.tone === 'success'
-      ? '通过'
+      ? t('status.passed')
       : result.tone === 'danger'
-        ? '未通过'
+        ? t('status.notPassed')
         : issue
-          ? outcomes[issue]
-          : '未完成'
+          ? t(`status.${issue}`)
+          : t('status.incomplete')
   return {
     passed: effective.filter((item) => item.status === 'passed').length,
     total: effective.length + skipped,
     result: {
       label,
       tone: result.tone,
-      summary: result.summary + (skipped ? ' · 跳过 ' + skipped : ''),
+      summary:
+        result.summary +
+        (skipped ? ' · ' + t('status.skipped') + ' ' + skipped : ''),
     },
   }
 }
@@ -205,9 +213,9 @@ export function retestPlan(index: RetestIndex, ids: string[]) {
       !canRetest(history.latest, history) ||
       history.latest.id !== id
     )
-      throw new Error('所选异常已更新或正在复测，请刷新报告。')
+      throw new MessageError('error.retestChanged')
     if (source && source.id !== history.job.id)
-      throw new Error('请选择同一原批次的异常用例。')
+      throw new MessageError('error.retestBatch')
     const { original, task } = history
     source = history.job
     selected.set(original.path, {
@@ -217,7 +225,7 @@ export function retestPlan(index: RetestIndex, ids: string[]) {
       retest: { batch: original.batch, original: original.id, previous: id },
     })
   }
-  if (!source) throw new Error('请选择失败、执行异常或阻塞的用例。')
+  if (!source) throw new MessageError('error.retestStatus')
   const rows = source.rows.flatMap((row) => selected.get(row.path) ?? [])
   return { source, rows }
 }

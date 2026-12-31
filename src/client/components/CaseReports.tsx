@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { jobTask } from '@/shared/jobs'
 import { matchesRun } from '@/shared/retests'
 import { RuleList } from './RulePicker'
@@ -19,6 +20,7 @@ export function CaseReports({
   expanded,
   toggle,
 }: CaseReportsProps) {
+  const t = useTranslation()
   const [limit, setLimit] = useState(pageSize)
   const active = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => {
@@ -51,16 +53,16 @@ export function CaseReports({
               >
                 <ReportStatus report={report} />
                 <span>
-                  {report.retest && '复测 · '}
+                  {report.retest && t('run.retestPrefix') + ' '}
                   {environment} ·{' '}
                   {platform === 'pc'
-                    ? '电脑端'
+                    ? t('platform.desktop')
                     : platform === 'mb'
-                      ? '移动端'
-                      : '未指定平台'}
+                      ? t('platform.mobile')
+                      : t('platform.unspecified')}
                 </span>
                 <time dateTime={new Date(started).toISOString()}>
-                  {new Date(started).toLocaleString('zh-CN')}
+                  {new Date(started).toLocaleString(t.locale)}
                 </time>
                 <Chevron size={16} />
               </button>
@@ -79,7 +81,7 @@ export function CaseReports({
       </div>
       {reports.length > limit && (
         <Button size="sm" onClick={() => setLimit((n) => n + pageSize)}>
-          加载更多
+          {t('common.more')}
         </Button>
       )}
     </>

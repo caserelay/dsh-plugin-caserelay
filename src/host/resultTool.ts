@@ -1,3 +1,4 @@
+import { MessageError, dictionaries } from '@/shared/messages'
 import {
   actualInstruction,
   parseReceipt,
@@ -49,7 +50,7 @@ export const resultTool = {
   output: {
     schema: { type: 'boolean' },
     render: () => [
-      { type: 'text', text: 'CaseRelay 已接收结果，面板将核验截图。' },
+      { type: 'text', text: dictionaries.en['command.resultReceived'] },
     ],
     presentationMeta: (args: Receipt) => ({ caserelayResult: args }),
   },
@@ -57,7 +58,7 @@ export const resultTool = {
     const task = await currentTask(exec)
     const receipt = parseReceipt(args, task.count)
     if (task.kind === 'drafts' || receipt.runId !== task.id)
-      throw new Error('当前会话的执行任务与 runId 不匹配。')
+      throw new MessageError('error.runMismatch')
     const cwd = exec.agent?.session.header?.cwd
     if (task.jobId && cwd && task.count)
       await storeReceipt(cwd, task.jobId, receipt)

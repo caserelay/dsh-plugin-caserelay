@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { RunActions, RunOptions } from '@/client/components/RunOptions'
 import {
   RulePicker,
@@ -14,7 +16,12 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { selectedEnvironment, targets } from '@/client/dsh/acceptance'
-import { planBatch } from '@/client/utils/batch'
+import {
+  planByPlatform,
+  supportsPlatform,
+  startPlans,
+} from '@/client/utils/batch'
+import { platformOptions } from '@/shared/cases'
 import type { BatchPageProps } from '@/types/ui/batch'
 
 export function BatchPage({
@@ -25,6 +32,7 @@ export function BatchPage({
   queue,
   started,
 }: BatchPageProps) {
+  const t = useTranslation()
   const [linked, setLinked] = useState(false)
   const items = useMemo(
     () => (linked ? scope.items.concat(scope.linked || []) : scope.items),
@@ -36,10 +44,14 @@ export function BatchPage({
   const [selected, choose] = useState('')
   const env = selectedEnvironment(options, selected)
   const name = env?.name ?? ''
-  const [platform, setPlatform] = useState('pc')
+  const platforms = platformOptions.filter((p) =>
+    items.some((item) => supportsPlatform(item, p)),
+  )
+  const [choice, setPlatform] = useState('pc')
+  const platform = platforms.length === 1 ? platforms[0] : choice
   const [extraPrompt, setExtraPrompt] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   // 切页后任务仍可入队，但完成回调不能把用户从新页面带走。
   const mounted = useRef(false)
   useLayoutEffect(() => {
@@ -49,63 +61,64 @@ export function BatchPage({
     }
   }, [])
   const { picker, extra, invalid } = useAdditionalRules()
-  const plan = planBatch(items, project, name, platform, extra)
-  const ready = plan.filter((row) => row.task)
-  const count = ready.length
+  const plans = planByPlatform(items, project, name, platform, extra)
+  const runnable = plans.filter((plan) => plan.ready.length)
+  const count = runnable.reduce((sum, plan) => sum + plan.ready.length, 0)
   const disabled = invalid || busy || !queue || !session || !env || !count
-  const skipped = plan.length - count
   let hint = ''
-  if (!session || !queue) hint = '请先打开会话。'
-  else if (env && !count) hint = '当前设置下没有可执行的用例。'
+  if (!session || !queue) hint = t('run.sessionRequired')
+  else if (env && !count) hint = t('run.noCases')
 
   function start() {
     if (!queue || disabled) return
     setBusy(true)
     setError('')
-    void queue
-      .start(
-        scope.title,
-        'batch',
-        plan.map(({ item, task, reason }) => ({
+    void startPlans(
+      queue,
+      scope.title,
+      'batch',
+      runnable.map(({ rows }) =>
+        rows.map(({ item, task, reason }) => ({
           title: item.title,
           path: item.path,
           task,
           reason,
         })),
-        extraPrompt,
-      )
-      .then(
-        () => {
-          if (mounted.current) started()
-        },
-        (e) => {
-          setBusy(false)
-          setError(e instanceof Error ? e.message : '创建任务失败。')
-        },
-      )
+      ),
+      extraPrompt,
+    ).then(
+      () => {
+        if (mounted.current) started()
+      },
+      (e) => {
+        setBusy(false)
+        setError(errorNotice(e, 'error.start'))
+      },
+    )
   }
 
   return (
     <section className="batch-view">
       <header>
-        <h1>{scope.title}</h1>
+        <h1>{t.batch(scope.title)}</h1>
         <Button
           size="sm"
           icon={<IconChevronLeftOutlineRegular />}
           onClick={back}
         >
-          返回用例列表
+          {t('nav.backCases')}
         </Button>
       </header>
       {scope.groupStage && (
         <div className="batch-scope">
           <span>
-            {scope.groupStage === 'jira' ? '整单' : '整组'}共{' '}
-            {scope.items.length} 条用例，不受分页和筛选影响。
+            {t(scope.groupStage === 'jira' ? 'batch.issue' : 'batch.group', {
+              count: scope.items.length,
+            })}
           </span>
           {scope.linked && scope.linked.length > 0 && (
             <Checkbox
-              label={'包含关联回归用例（' + scope.linked.length + ' 条）'}
+              label={t('batch.linked', { count: scope.linked.length })}
               checked={linked}
               onChange={setLinked}
             />
@@ -113,13 +126,16 @@ export function BatchPage({
         </div>
       )}
 
-      <section className="batch-settings run-settings" aria-label="执行设置">
-        <h2>执行设置</h2>
+      <section
+        className="batch-settings run-settings"
+        aria-label={t('run.settings')}
+      >
+        <h2>{t('run.settings')}</h2>
         <RunOptions
           environments={options}
           environment={name}
           choose={choose}
-          platforms={['pc', 'mb']}
+          platforms={platforms}
           platform={platform}
           setPlatform={setPlatform}
         >
@@ -129,56 +145,72 @@ export function BatchPage({
             value={extraPrompt}
             onChange={setExtraPrompt}
             disabled={disabled}
-            task={ready[0]?.task}
+            tasks={runnable.map(({ ready }) => ready[0])}
           />
           <RunActions>
             <Button
               variant="primary"
               icon={<IconPlayOutlineRegular />}
               disabled={disabled}
-              title="执行后可在任务中心查看进度、暂停或终止"
+              title={t('run.monitorHint')}
               onClick={start}
             >
-              开始执行（{count}）
+              {t('batch.start', { count })}
             </Button>
           </RunActions>
           {hint && <div role="status">{hint}</div>}
-          {error && <div role="alert">{error}</div>}
+          {error && <div role="alert">{t.message(error)}</div>}
         </RunOptions>
       </section>
 
-      <section className="batch-plan" aria-label="执行清单">
-        <header>
-          <h2>
-            执行清单 <span>共 {plan.length} 条</span>
-          </h2>
-          {env && (
-            <div className="batch-counts" role="status">
-              <span>
-                待执行 <strong>{count}</strong>
-              </span>
-              <span>
-                跳过 <strong>{skipped}</strong>
-              </span>
-            </div>
-          )}
-        </header>
-        <ol>
-          {plan.map(({ item, task, reason }) => (
-            <li key={item.path} className="batch-row">
-              <strong>{item.title}</strong>
-              <small>{item.path}</small>
-              <RuleList rules={task?.rules} />
-              {env && reason && <span className="batch-reason">{reason}</span>}
+      {plans.map(({ platform: target, rows, ready }) => {
+        const heading =
+          plans.length > 1
+            ? t('batch.platform', {
+                platform: t(
+                  target === 'pc' ? 'platform.desktop' : 'platform.mobile',
+                ),
+              })
+            : t('run.plan')
+        return (
+          <section key={target} className="batch-plan" aria-label={heading}>
+            <header>
+              <h2>
+                {heading}{' '}
+                <span>{t('common.total', { count: rows.length })}</span>
+              </h2>
               {env && (
-                <Tag tone={reason ? 'neutral' : 'info'}>
-                  {reason ? '跳过' : '待执行'}
-                </Tag>
+                <div className="batch-counts" role="status">
+                  <span>
+                    {t('status.pending')} <strong>{ready.length}</strong>
+                  </span>
+                  <span>
+                    {t('status.skipped')}{' '}
+                    <strong>{rows.length - ready.length}</strong>
+                  </span>
+                </div>
               )}
-            </li>
-          ))}
-        </ol>
-      </section>
+            </header>
+            <ol>
+              {rows.map(({ item, task, reason }) => (
+                <li key={item.path} className="batch-row">
+                  <strong>{item.title}</strong>
+                  <small>{item.path}</small>
+                  <RuleList rules={task?.rules} />
+                  {env && reason && (
+                    <span className="batch-reason">{t.message(reason)}</span>
+                  )}
+                  {env && (
+                    <Tag tone={reason ? 'neutral' : 'info'}>
+                      {reason ? t('status.skipped') : t('status.pending')}
+                    </Tag>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )
+      })}
     </section>
   )
 }

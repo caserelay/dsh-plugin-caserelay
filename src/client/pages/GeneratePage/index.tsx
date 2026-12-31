@@ -1,8 +1,9 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   Checkbox,
-  IconChevronLeftOutlineRegular,
   IconInfoOutlineRegular,
+  IconListPenOutlineRegular,
   IconSparkleRegular,
   Input,
   SegmentedControl,
@@ -12,11 +13,13 @@ import { useId, useState } from 'react'
 import { CaseFolders } from '@/client/components/CaseDestination'
 import { FieldHelp, FieldLabel } from '@/client/components/FieldHelp'
 import { PlatformPicker } from '@/client/components/PlatformPicker'
-import { stageLabels } from '@/client/utils/caseFilters'
 import { initialTarget } from '@/client/utils/caseTarget'
 import { DraftReview } from '@/client/pages/GeneratePage/DraftReview'
 import { useGeneration } from '@/client/pages/GeneratePage/useGeneration'
 import { ticket } from '@/client/dsh/generation'
+import { platformOptions } from '@/shared/cases'
+import { GenerationProgress } from './GenerationProgress'
+import { GenerationHeader } from './GenerationHeader'
 import { Attachments } from './Attachments'
 import { materialJira, type MaterialFile } from './material'
 import type { GeneratePageProps } from '@/types/ui/generation'
@@ -30,7 +33,10 @@ export function GeneratePage({
   plan,
   back,
 }: GeneratePageProps) {
-  const [platforms, setPlatforms] = useState<string[]>(['pc'])
+  const t = useTranslation()
+  const [platforms, setPlatforms] = useState<string[]>(() => [
+    ...platformOptions,
+  ])
   const [target, setTarget] = useState(() => initialTarget())
   const regression = target.stage === 'regression'
   const [jiraInput, setJira] = useState<string>()
@@ -48,11 +54,9 @@ export function GeneratePage({
   const jiraId = useId()
   const hintId = useId()
   const materialId = useId()
-  const { generate, status, error, stop, proposal, reset } = useGeneration(
-    session,
-    store,
-  )
-  const busy = !!status || checking
+  const { generate, progress, error, stop, proposal, reset, patch } =
+    useGeneration(session, store)
+  const busy = !!progress || checking
   const hasJira = !!jira.trim()
   const hasText = !!text.trim()
   const hasMaterial = hasText || attachments.length > 0
@@ -63,17 +67,16 @@ export function GeneratePage({
     (hasMaterial || !!issue?.url)
 
   function generationHint() {
-    if (suggested) return '已从附件识别 Jira 编号，请核对归档位置。'
-    if (!hasJira) return regression ? '' : '需求验收按 Jira 编号归档。'
-    if (!issue) return '请输入有效编号或包含 /browse/工单编号 的完整链接。'
+    if (suggested) return t('generate.detected')
+    if (!hasJira) return regression ? '' : t('generate.folder')
+    if (!issue) return t('generate.link')
     if (issue.url) {
-      if (hasMaterial && !readIssue) return '仅使用提供的材料和已有用例。'
-      return '生成时通过 Ego Lite 独立空间只读访问工单。'
+      if (hasMaterial && !readIssue) return t('generate.source')
+      return t('generate.readOnly')
     }
-    const purpose = regression ? '编号仅用于关联新用例' : '编号仅用于归档'
+    const purpose = regression ? t('generate.linkOnly') : t('generate.fileOnly')
     return (
-      purpose +
-      (hasMaterial ? '，不会读取 Jira。' : '，请填写需求说明或添加附件。')
+      purpose + (hasMaterial ? t('generate.noJira') : t('generate.materials'))
     )
   }
 
@@ -96,24 +99,17 @@ export function GeneratePage({
 
   return (
     <section className="generate-page">
-      <header>
-        <h2>AI 生成用例{proposal && ' · ' + proposal.folder}</h2>
-        <Button
-          size="sm"
-          icon={<IconChevronLeftOutlineRegular />}
-          onClick={back}
-        >
-          返回用例列表
-        </Button>
-      </header>
+      {!proposal && <GenerationHeader back={back} />}
       {proposal ? (
         <DraftReview
           options={options}
           proposal={proposal}
+          back={back}
           store={store}
           saved={saved}
           plan={plan}
           reset={reset}
+          update={patch}
         />
       ) : (
         <form
@@ -132,8 +128,8 @@ export function GeneratePage({
         >
           <div className="generation-row">
             <FieldLabel
-              heading="适用平台"
-              description="选择要覆盖的平台，至少选一项。两端都选时，通用场景共用一条用例，操作不同的场景分端生成。"
+              heading={t('case.platform')}
+              description={t('generate.platformHelp')}
             />
             <PlatformPicker
               value={platforms}
@@ -143,16 +139,19 @@ export function GeneratePage({
           </div>
           <div className="generation-row">
             <FieldLabel
-              heading="测试阶段"
-              description="需求验收按 Jira 工单保存用例，稳定回归按业务模块和子功能保存用例。"
+              heading={t('case.stage')}
+              description={t('generate.stageHelp')}
             />
             <SegmentedControl
               id={stageId}
-              label="测试阶段"
+              label={t('case.stage')}
               value={target.stage}
               options={[
-                { value: 'jira', label: stageLabels.jira },
-                { value: 'regression', label: stageLabels.regression },
+                { value: 'jira', label: t('stage.jira') },
+                {
+                  value: 'regression',
+                  label: t('stage.regression'),
+                },
               ]}
               disabled={busy}
               onChange={(stage) => setTarget({ ...target, stage })}
@@ -170,11 +169,11 @@ export function GeneratePage({
             <div className="generation-row">
               <FieldLabel
                 htmlFor={jiraId}
-                heading="Jira 工单"
+                heading={t('generate.jira')}
                 description={
                   regression
-                    ? '选填。新用例会关联该工单。只提供完整链接时，Agent 会读取工单。有正文或附件时，可选择是否同时读取。'
-                    : '填写编号可确定用例目录。只提供完整链接时，Agent 会读取工单。有正文或附件时，可选择是否同时读取工单。'
+                    ? t('generate.regressionHelp')
+                    : t('generate.jiraHelp')
                 }
               />
               <div>
@@ -187,8 +186,8 @@ export function GeneratePage({
                   disabled={busy}
                   placeholder={
                     regression
-                      ? '选填，输入 Jira 编号或工单链接'
-                      : '输入 Jira 编号（如 DEMO-1234）或工单链接'
+                      ? t('generate.optionalLink')
+                      : t('generate.jiraPlaceholder')
                   }
                   value={jira}
                   onChange={(e) => {
@@ -203,14 +202,14 @@ export function GeneratePage({
                     {hasMaterial && issue?.url && (
                       <div className="generation-toggle">
                         <Checkbox
-                          label="同时读取 Jira 工单"
+                          label={t('generate.include')}
                           checked={readIssue}
                           disabled={busy}
                           onChange={setReadIssue}
                         />
                         <FieldHelp
-                          heading="同时读取 Jira 工单"
-                          description="勾选后，Agent 会结合工单、正文和附件生成草稿。取消勾选后，链接仅用于关联工单。"
+                          heading={t('generate.include')}
+                          description={t('generate.includeHelp')}
                         />
                       </div>
                     )}
@@ -225,8 +224,8 @@ export function GeneratePage({
           <div className="generation-row">
             <FieldLabel
               htmlFor={materialId}
-              heading="需求说明"
-              description="写明变更范围、操作场景和预期结果，也可直接附上测试清单。点击「生成草稿」时，附件会随正文发送到当前 DSH 会话。"
+              heading={t('generate.requirements')}
+              description={t('generate.attachmentHelp')}
             />
             <div className="material-editor">
               <textarea
@@ -236,8 +235,8 @@ export function GeneratePage({
                 value={text}
                 placeholder={
                   attachments.length
-                    ? '可补充需要重点验证的场景或预期结果。'
-                    : '粘贴需求说明、PRD 或测试要点，也可以直接添加附件。'
+                    ? t('generate.moreHint')
+                    : t('generate.inputHint')
                 }
                 onChange={(e) => {
                   setText(e.target.value)
@@ -253,8 +252,12 @@ export function GeneratePage({
               >
                 {!hasJira && !hasMaterial && (
                   <Button
+                    className="material-example"
                     size="sm"
                     type="button"
+                    icon={<IconListPenOutlineRegular />}
+                    aria-label={t('generate.sample')}
+                    title={t('generate.sample')}
                     disabled={busy}
                     onClick={() => {
                       setJira('DEMO-1234')
@@ -263,38 +266,37 @@ export function GeneratePage({
                       )
                     }}
                   >
-                    填入 TodoMVC 示例
+                    {t('generate.example')}
                   </Button>
                 )}
               </Attachments>
             </div>
           </div>
-          {error && <p role="alert">{error}</p>}
-          <footer>
-            {status ? (
-              <span role="status">
-                <StateDot state="ongoing" /> {status}
-              </span>
-            ) : (
-              <span className="generation-notice">
-                <IconInfoOutlineRegular size={16} />
-                AI 会参考目标目录下的已有用例，避免重复生成。
-              </span>
-            )}
-            {stop && (
-              <Button type="button" onClick={stop}>
-                停止等待
+          {error && <p role="alert">{t.message(error)}</p>}
+          {progress ? (
+            <GenerationProgress progress={progress} stop={stop} />
+          ) : (
+            <footer>
+              {checking ? (
+                <span role="status">
+                  <StateDot state="ongoing" /> {t('generate.files')}
+                </span>
+              ) : (
+                <span className="generation-notice">
+                  <IconInfoOutlineRegular size={16} />
+                  {t('generate.duplicates')}
+                </span>
+              )}
+              <Button
+                type="submit"
+                variant="primary"
+                icon={<IconSparkleRegular />}
+                disabled={busy || !canGenerate}
+              >
+                {t('generate.draft')}
               </Button>
-            )}
-            <Button
-              type="submit"
-              variant="primary"
-              icon={<IconSparkleRegular />}
-              disabled={busy || !canGenerate}
-            >
-              生成草稿
-            </Button>
-          </footer>
+            </footer>
+          )}
         </form>
       )}
     </section>

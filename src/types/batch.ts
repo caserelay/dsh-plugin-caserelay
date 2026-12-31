@@ -1,3 +1,4 @@
+import { type Notice } from '@/shared/messages'
 import type { CaseItem, CaseTarget } from '@/types/cases'
 import type { Acceptance } from '@/types/execution'
 
@@ -11,5 +12,5 @@ export interface BatchScope {
 export interface BatchRow {
   item: CaseItem
   task?: Acceptance
-  reason?: string
+  reason?: Notice
 }

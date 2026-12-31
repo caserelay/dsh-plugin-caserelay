@@ -1,3 +1,4 @@
+import { type Notice } from '@/shared/messages'
 import type { TaskQueue } from '@/client/tasks/queue'
 import type { ReactNode } from 'react'
 import type { caseOptions } from '@/client/utils/caseFilters'
@@ -35,11 +36,12 @@ export interface CaseStageListProps {
 }
 
 export interface CaseListPageProps {
+  session?: CheckSession
   stage?: CaseTarget['stage']
   items: CaseItem[]
-  errors: string[]
+  errors: Notice[]
   loading: boolean
-  message: string
+  message: Notice
   edit: (item: CaseItem | 'new') => void
   remove: CaseStore['remove']
   scrollToTop: () => void
@@ -89,7 +91,7 @@ export interface CaseEditorPageProps {
   item?: CaseItem
   draft?: { fields: CaseFields; apply: (fields: CaseFields) => void }
   store: CaseStore
-  close: (message?: string, relocated?: boolean) => void
+  close: (message?: Notice, relocated?: boolean) => void
 }
 
 export interface StepEditorProps {

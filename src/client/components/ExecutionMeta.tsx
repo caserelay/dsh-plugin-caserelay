@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   IconClockOutlineRegular,
   IconGlobeOutlineRegular,
@@ -18,22 +19,23 @@ export function ExecutionMeta({
   batch,
   retest,
 }: ExecutionMetaProps) {
+  const t = useTranslation()
   const time = timestamp === undefined ? undefined : new Date(timestamp)
   return (
     <div className="execution-meta">
       <span>
         <IconGlobeOutlineRegular size={14} />
-        {retest && '复测 · '}
-        {environment} · {platform.toUpperCase() || '未指定平台'}
+        {retest && t('run.retestPrefix') + ' '}
+        {environment} · {platform.toUpperCase() || t('platform.unspecified')}
       </span>
       <span>
         <IconClockOutlineRegular size={14} />
         {time ? (
           <time dateTime={time.toISOString()}>
-            {time.toLocaleString('zh-CN')}
+            {time.toLocaleString(t.locale)}
           </time>
         ) : (
-          '未执行'
+          t('status.notRun')
         )}
       </span>
       {batch && <code title={batch.id}>#{batch.shortId}</code>}

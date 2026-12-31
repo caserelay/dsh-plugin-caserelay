@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   IconQuestionOutlineRegular,
   Tooltip,
@@ -9,13 +10,14 @@ interface FieldHelpProps {
 }
 
 export function FieldHelp({ heading, description }: FieldHelpProps) {
+  const t = useTranslation()
   if (typeof description !== 'string') return null
   return (
     <Tooltip label={description} side="top" maxWidth={300} portal openOnClick>
       <button
         type="button"
         className="field-help"
-        aria-label={heading + '填写说明'}
+        aria-label={t('field.hint', { heading })}
       >
         <IconQuestionOutlineRegular size={16} />
       </button>

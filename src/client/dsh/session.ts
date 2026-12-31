@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import type { FileUploadValue } from '@deepseek-ai/dsh-client-file-upload/client'
 import { caseStore } from '@/client/dsh/cases'
 import { TaskActivity } from '@/client/tasks/activity'
@@ -78,9 +79,7 @@ export function createSessionStore(ctx: ClientContext) {
             result.value.version !== version ||
             !insideWorkspace(root, result.value.absolutePath, path)
           )
-            throw new Error(
-              path + ' 已变化或无法读取，请重新读取后制定新计划。',
-            )
+            throw new MessageError('error.planRead', { value: path })
         }),
       )
     }
@@ -145,7 +144,7 @@ export function createSessionStore(ctx: ClientContext) {
           step ? reports.asset(id, step) : undefined,
         ),
       async steps(id: string, count: number) {
-        if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
+        if (!/^[a-f0-9-]{36}$/.test(id)) throw new MessageError('error.taskId')
         const path = evidenceDir(id)
         const root = list.getSnapshot().byId[sessionId]?.cwd
         const response = await ctx.remote.workspaceFiles.list(
@@ -159,11 +158,11 @@ export function createSessionStore(ctx: ClientContext) {
           response.value.path !== path ||
           response.value.truncated
         )
-          throw new Error('无法读取步骤进度')
+          throw new MessageError('error.stepProgress')
         return evidenceSteps(response.value.entries, count)
       },
       async watchSteps(id, onChange, signal) {
-        if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('无效任务编号。')
+        if (!/^[a-f0-9-]{36}$/.test(id)) throw new MessageError('error.taskId')
         const files = ctx.remote.workspaceFiles
         if (!files.changes) return
         const root = list.getSnapshot().byId[sessionId]?.cwd
@@ -179,7 +178,7 @@ export function createSessionStore(ctx: ClientContext) {
       },
       async send(message, task, onRequest) {
         if (task) await verifyTarget(task)
-        if (!isCurrent()) throw new Error('请重新选择工作区。')
+        if (!isCurrent()) throw new MessageError('error.reselect')
         const { text, files } =
           typeof message === 'string' ? { text: message, files: [] } : message
         const uploads: FileUploadValue[] = []
@@ -189,11 +188,12 @@ export function createSessionStore(ctx: ClientContext) {
             file,
             file.name,
           )
-          if (!isCurrent()) throw new Error('会话已切换，未发送生成请求。')
+          if (!isCurrent()) throw new MessageError('error.generateSession')
           if (!result.ok)
-            throw new Error(
-              '附件「' + file.name + '」上传失败。' + result.error.message,
-            )
+            throw new MessageError('notice.attachment', {
+              name: file.name,
+              detail: result.error.message,
+            })
           uploads.push(result.value)
         }
         // DSH 用文件元数据展示待发送的消息，实际请求只携带同一会话的上传回执。
@@ -207,7 +207,7 @@ export function createSessionStore(ctx: ClientContext) {
         })
         try {
           await onRequest?.(submission.requestId)
-          if (!isCurrent()) throw new Error('会话已切换。')
+          if (!isCurrent()) throw new MessageError('error.session')
           const reply = await binding.session.prompt(
             [
               { type: 'text', text },
@@ -220,7 +220,10 @@ export function createSessionStore(ctx: ClientContext) {
             undefined,
             submission.requestId,
           )
-          if (!reply.ok) throw new Error(reply.error?.message || '发送失败')
+          if (!reply.ok)
+            throw reply.error?.message
+              ? new Error(reply.error.message)
+              : new MessageError('error.send')
           return submission.requestId
         } catch (error) {
           submission.abandon()

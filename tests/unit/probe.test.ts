@@ -148,6 +148,26 @@ test('rejects screenshots outside this task or with invalid PNG data', async () 
   await assert.rejects(readScreenshot(ctx, 's', id), /无效/)
 })
 
+test('拒绝超限、截断或路径不匹配的截图时不展开 Blob', async (t) => {
+  const path = '/project/' + evidencePath(id)
+  const data = new Blob([new Uint8Array(5 * 1024 * 1024 + 1)])
+  const read = t.mock.method(data, 'arrayBuffer')
+  const file = { absolutePath: path, data, eof: true }
+  const ctx = {
+    sessions,
+    remote: {
+      workspaceFiles: { readBytes: async () => ({ ok: true, value: file }) },
+    },
+  } as unknown as ClientContext
+  await assert.rejects(readScreenshot(ctx, 's', id), /文件过大/)
+  file.eof = false
+  await assert.rejects(readScreenshot(ctx, 's', id), /不完整/)
+  file.eof = true
+  file.absolutePath = '/other/' + evidencePath(id)
+  await assert.rejects(readScreenshot(ctx, 's', id), /路径无效/)
+  assert.equal(read.mock.callCount(), 0)
+})
+
 test('addresses local files with DSH 0.4 absolute workspace locations', () => {
   assert.deepEqual(workspaceLocation('D:\\测试 目录\\', 'config/env'), {
     path: 'D:\\测试 目录\\config\\env',

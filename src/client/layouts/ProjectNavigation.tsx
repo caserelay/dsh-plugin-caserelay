@@ -1,5 +1,5 @@
+import { useTranslation } from '@/client/i18n'
 import { paths } from '@/client/router/routes'
-import { stageLabels } from '@/client/utils/caseFilters'
 import {
   Button,
   Menu,
@@ -11,14 +11,15 @@ import { useProjectRouter } from '@/client/router/useProjectRouter'
 import type { ProjectNavigationProps } from '@/types/ui/project'
 
 function TaskIndicator({ queue }: { queue: TaskQueue }) {
+  const t = useTranslation()
   const running = useSyncExternalStore(queue.subscribe, queue.hasRunningTask)
   if (!running) return null
   return (
     <span
       className="task-indicator"
       role="img"
-      aria-label="有任务正在执行"
-      title="有任务正在执行"
+      aria-label={t('nav.running')}
+      title={t('nav.running')}
     />
   )
 }
@@ -29,6 +30,7 @@ export function ProjectNavigation({
   switchProject,
   refresh,
 }: ProjectNavigationProps) {
+  const t = useTranslation()
   const [open, setOpen] = useState('')
   const { page: activePage, navigate, listPage } = useProjectRouter()
   const page =
@@ -40,105 +42,111 @@ export function ProjectNavigation({
       : activePage && paths[activePage]
   const groups = [
     {
-      label: '用例',
-      items: [
-        {
-          id: paths.cases,
-          label: '全部用例',
-          action: () => navigate(paths.cases),
-        },
-        {
-          id: paths.jira,
-          label: stageLabels.jira,
-          action: () => navigate(paths.jira),
-        },
-        {
-          id: paths.regression,
-          label: stageLabels.regression,
-          action: () => navigate(paths.regression),
-        },
-        { id: 'case-rules', type: 'separator' as const },
-        {
-          id: paths.rules,
-          label: '业务规则',
-          action: () => navigate(paths.rules),
-        },
-        { id: 'case-actions', type: 'separator' as const },
-        {
-          id: paths.generate,
-          label: '生成用例 (AI)',
-          action: () => navigate(paths.generate),
-        },
-        {
-          id: paths.create,
-          label: '新建用例',
-          action: () => navigate(paths.create),
-        },
-      ],
-    },
-    {
-      label: '任务',
+      label: t('common.task'),
       indicator: queue && <TaskIndicator queue={queue} />,
       items: [
         {
           id: paths.tasks,
-          label: '任务中心',
+          label: t('task.center'),
           action: () => navigate(paths.tasks),
         },
       ],
     },
     {
-      label: '报告',
+      label: t('common.case'),
+      items: [
+        {
+          id: paths.cases,
+          label: t('nav.all'),
+          action: () => navigate(paths.cases),
+        },
+        {
+          id: paths.jira,
+          label: t('stage.jira'),
+          action: () => navigate(paths.jira),
+        },
+        {
+          id: paths.regression,
+          label: t('stage.regression'),
+          action: () => navigate(paths.regression),
+        },
+        { id: 'case-rules', type: 'separator' as const },
+        {
+          id: paths.rules,
+          label: t('rule.list'),
+          action: () => navigate(paths.rules),
+        },
+        { id: 'case-actions', type: 'separator' as const },
+        {
+          id: paths.generate,
+          label: t('nav.generate'),
+          action: () => navigate(paths.generate),
+        },
+        {
+          id: paths.create,
+          label: t('nav.new'),
+          action: () => navigate(paths.create),
+        },
+      ],
+    },
+    {
+      label: t('common.report'),
       items: [
         {
           id: paths.reports,
-          label: '验收报告',
+          label: t('nav.reports'),
           action: () => navigate(paths.reports),
         },
         {
           id: paths.exceptions,
-          label: '异常报告',
+          label: t('nav.exceptions'),
           action: () => navigate(paths.exceptions),
         },
       ],
     },
     {
-      label: '环境',
+      label: t('run.environment'),
       items: [
         {
           id: paths.environments,
-          label: '测试环境',
+          label: t('nav.environments'),
           action: () => navigate(paths.environments),
         },
         {
           id: paths.check,
-          label: '依赖检查',
+          label: t('nav.dependencies'),
           action: () => navigate(paths.check),
         },
       ],
     },
     {
-      label: '项目',
+      label: t('nav.project'),
       items: [
         {
           id: 'switch',
-          label: '切换项目',
+          label: t('nav.switch'),
           disabled: busy,
           action: switchProject,
         },
-        { id: 'refresh', label: '重新读取', disabled: busy, action: refresh },
+        {
+          id: 'refresh',
+          label: t('common.reload'),
+          disabled: busy,
+          action: refresh,
+        },
       ],
     },
   ]
   return (
-    <nav aria-label="项目功能" className="project-nav">
+    <nav aria-label={t('nav.actions')} className="project-nav">
       {groups.map(({ label, items, indicator }) => {
-        const expanded = open === label
+        const groupId = items[0].id
+        const expanded = open === groupId
         const active = items.some((item) => item.id === page)
         if (items.length === 1)
           return (
             <Button
-              key={label}
+              key={groupId}
               size="sm"
               className="nav-trigger"
               data-current={active}
@@ -155,7 +163,7 @@ export function ProjectNavigation({
           )
         return (
           <Menu
-            key={label}
+            key={groupId}
             portal
             align="end"
             open={expanded}
@@ -166,7 +174,7 @@ export function ProjectNavigation({
                 aria-haspopup="menu"
                 aria-expanded={expanded}
                 data-current={active}
-                onClick={() => setOpen(expanded ? '' : label)}
+                onClick={() => setOpen(expanded ? '' : groupId)}
               >
                 {label}
                 <IconChevronDownOutlineRegular size={14} />
@@ -175,7 +183,7 @@ export function ProjectNavigation({
             items={items}
             selectedId={active ? page : undefined}
             onClose={() =>
-              setOpen((current) => (current === label ? '' : current))
+              setOpen((current) => (current === groupId ? '' : current))
             }
             onSelect={(id) => {
               setOpen('')

@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import {
   lstat,
   mkdir,
@@ -34,7 +35,7 @@ async function directory(root: string, parts: string[], create: boolean) {
       })
     const stat = await info(dir)
     if (!stat && !create) return
-    if (!stat?.isDirectory()) throw new Error('项目目录不能是符号链接。')
+    if (!stat?.isDirectory()) throw new MessageError('error.projectLink')
   }
   return dir
 }
@@ -42,7 +43,7 @@ async function directory(root: string, parts: string[], create: boolean) {
 function segments(relative: string) {
   const parts = relative.split('/')
   if (parts.some((p) => !p || p === '.' || p === '..' || /[\\:]/.test(p)))
-    throw new Error('项目路径无效。')
+    throw new MessageError('error.projectPath')
   return parts
 }
 
@@ -62,14 +63,15 @@ export async function projectFile(
   if (!dir) return
   const file = join(dir, name)
   const stat = await info(file)
-  if (stat && !stat.isFile()) throw new Error('报告或附件不能是符号链接。')
+  if (stat && !stat.isFile()) throw new MessageError('error.reportLink')
   return { file, stat }
 }
 
 export async function readProjectText(root: string, relative: string) {
   const target = await projectFile(root, relative)
   if (!target?.stat) return
-  if (target.stat.size > 4 * 1024 * 1024) throw new Error('文件过大。')
+  if (target.stat.size > 4 * 1024 * 1024)
+    throw new MessageError('error.fileSize')
   return readFile(target.file, 'utf8')
 }
 
@@ -105,9 +107,9 @@ export async function writePublished(
   data: string | Buffer,
 ) {
   if (typeof data === 'string' && Buffer.byteLength(data) > 4 * 1024 * 1024)
-    throw new Error('报告过大。')
+    throw new MessageError('error.reportSize')
   const target = await projectFile(root, reportFolder + '/' + path, true)
-  if (!target) throw new Error('报告目录无效。')
+  if (!target) throw new MessageError('error.reportFolder')
   const temp = target.file + '.' + randomUUID() + '.tmp'
   await writeFile(temp, data, { mode: 0o600, flag: 'wx' })
   try {
@@ -130,19 +132,19 @@ export async function copyScreenshot(
     '.caserelay/checks/' + run + '/' + n + '.png',
   )
   if (!source?.stat || source.stat.size > 5 * 1024 * 1024)
-    throw new Error('步骤截图缺失或超过 5 MiB。')
+    throw new MessageError('error.screenshotSize')
   const bytes = await readFile(source.file)
   if (
     !bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
   )
-    throw new Error('步骤截图不是 PNG。')
+    throw new MessageError('error.png')
   const existing = await projectFile(root, reportFolder + '/' + path)
   if (existing?.stat) {
     if (
       existing.stat.size !== bytes.length ||
       !(await readFile(existing.file)).equals(bytes)
     )
-      throw new Error('已有截图与本次记录不一致。')
+      throw new MessageError('error.imageMismatch')
     return
   }
   await writePublished(root, path, bytes)

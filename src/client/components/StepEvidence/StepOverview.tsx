@@ -1,14 +1,16 @@
+import { useTranslation } from '@/client/i18n'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { StepDetails } from '@/client/components/StepEvidence/StepDetails'
 import type { StepOverviewProps } from '@/types/ui/stepEvidence'
 
 export function StepOverview({ rows, available, select }: StepOverviewProps) {
+  const t = useTranslation()
   return (
     <ol className="step-overview">
       {rows.map((row) => (
         <li key={row.step}>
           <Button size="sm" onClick={() => select(row.step)}>
-            第 {row.step} 步
+            {t('steps.number', { step: row.step })}
           </Button>
           <dl className="step-details">
             <StepDetails {...row} />
@@ -19,10 +21,10 @@ export function StepOverview({ rows, available, select }: StepOverviewProps) {
               variant="outline"
               onClick={() => select(row.step)}
             >
-              查看截图
+              {t('steps.view')}
             </Button>
           ) : (
-            <span>暂无截图</span>
+            <span>{t('steps.noImage')}</span>
           )}
         </li>
       ))}

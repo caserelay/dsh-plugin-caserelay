@@ -1,3 +1,5 @@
+import { type Notice, errorNotice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   Input,
@@ -13,8 +15,9 @@ export function EnvironmentsPage({
   busy,
   save,
 }: EnvironmentsPageProps) {
+  const t = useTranslation()
   const [draft, setDraft] = useState<EnvironmentDraft>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   function open(value?: EnvironmentDraft) {
     setDraft(value)
     setError('')
@@ -23,7 +26,7 @@ export function EnvironmentsPage({
     <>
       <p className="path">{project.root}</p>
       <header>
-        <h2>测试环境</h2>
+        <h2>{t('nav.environments')}</h2>
         <Button
           icon={<IconPlusOutlineRegular />}
           variant="outline"
@@ -31,7 +34,7 @@ export function EnvironmentsPage({
           disabled={busy || !!draft}
           onClick={() => open({ name: '', baseURL: '', previous: null })}
         >
-          添加环境
+          {t('env.add')}
         </Button>
       </header>
       {project.environments.map((env) => (
@@ -49,7 +52,7 @@ export function EnvironmentsPage({
               })
             }
           >
-            修改网址
+            {t('env.change')}
           </Button>
         </div>
       ))}
@@ -59,15 +62,15 @@ export function EnvironmentsPage({
             e.preventDefault()
             void save(draft).then(
               () => open(),
-              (e) => setError(e.message),
+              (e) => setError(errorNotice(e, 'error.save')),
             )
           }}
         >
           <label>
-            环境名称
+            {t('env.name')}
             <Input
               required
-              placeholder="例如 ft 或 pre"
+              placeholder={t('env.example')}
               disabled={draft.previous !== null}
               value={draft.name}
               onChange={(e) =>
@@ -79,7 +82,7 @@ export function EnvironmentsPage({
             />
           </label>
           <label>
-            环境网址
+            {t('env.url')}
             <Input
               required
               type="url"
@@ -89,13 +92,13 @@ export function EnvironmentsPage({
               }
             />
           </label>
-          {error && <p role="alert">{error}</p>}
+          {error && <p role="alert">{t.message(error)}</p>}
           <footer>
             <Button disabled={busy} type="submit" variant="primary">
-              保存环境
+              {t('env.save')}
             </Button>
             <Button disabled={busy} type="button" onClick={() => open()}>
-              取消
+              {t('common.cancel')}
             </Button>
           </footer>
         </form>

@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import { lstat, mkdir, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { validFolder, caseFile, serializeCase, readCase } from '@/shared/cases'
@@ -21,7 +22,8 @@ export function saveCase(root: string, request: SaveCaseRequest) {
 
 async function validateRules(root: string, path: string, source: string) {
   for (const key of readCase(path, source).rules ?? [])
-    if (!(await loadRule(root, key))) throw new Error('业务规则不存在：' + key)
+    if (!(await loadRule(root, key)))
+      throw new MessageError('error.ruleNotFound', { value: key })
 }
 
 async function directory(root: string, folder: string, create: boolean) {
@@ -33,7 +35,7 @@ async function directory(root: string, folder: string, create: boolean) {
         if (e.code !== 'EEXIST') throw e
       })
     if (!(await lstat(dir)).isDirectory())
-      throw new Error('请使用工作区内的真实目录。')
+      throw new MessageError('error.realFolder')
   }
   return dir
 }
@@ -46,22 +48,23 @@ export function deleteCase(
 ) {
   return withProjectWrite(root, async () => {
     const items = Array.isArray(target) ? target : [target]
-    if (!items.length) throw new Error('没有可删除的用例。')
+    if (!items.length) throw new MessageError('error.noDeleteCases')
     const paths = new Set<string>()
     const files: DeleteTarget[] = []
     for (const item of items) {
       if (typeof item?.path !== 'string' || typeof item.source !== 'string')
-        throw new Error('用例参数无效。')
+        throw new MessageError('error.caseArg')
       const { path, source } = item
       const parts = path.split('/')
       const file = parts.pop()!
       const folder = parts.join('/')
       if (!validFolder(folder) || !caseFile.test(file))
-        throw new Error('用例路径无效。')
-      if (paths.has(path)) throw new Error('用例路径重复：' + path)
+        throw new MessageError('error.casePath')
+      if (paths.has(path))
+        throw new MessageError('error.caseDuplicate', { value: path })
       paths.add(path)
       const absolute = join(await directory(root, folder, false), file)
-      await check(absolute, source, path + ' 已被修改，请刷新列表后重新选择。')
+      await check(absolute, source, path)
       readCase(path, source)
       files.push({ path: absolute, source })
     }
@@ -116,7 +119,7 @@ async function save(root: string, request: SaveCaseRequest) {
         file === 'CASE-0000.md' ||
         typeof source !== 'string')
   )
-    throw new Error('用例路径无效。')
+    throw new MessageError('error.casePath')
   const original = fromFolder + '/' + file
   if (!creating) {
     const path = join(await directory(root, fromFolder, false), file!)

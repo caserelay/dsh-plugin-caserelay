@@ -1,17 +1,19 @@
+import { MessageError } from '@/shared/messages'
 import { jiraPattern } from '@/shared/cases'
 
 export async function readMaterial(file: File) {
-  if (!/\.(md|markdown|txt)$/i.test(file.name) || file.size > 256 * 1024)
-    throw new Error('请选择 256 KiB 以内的 Markdown 或 TXT 文件。')
+  if (!/\.(md|markdown|txt)$/i.test(file.name))
+    throw new MessageError('error.fileType')
+  if (file.size > 256 * 1024) throw new MessageError('error.textSize')
   const bytes = await file.arrayBuffer()
   let value: string
   try {
     value = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
-    throw new Error('请使用 UTF-8 编码的文本文件。')
+    throw new MessageError('error.encoding')
   }
   if (!value.trim() || value.includes('\0'))
-    throw new Error('文件为空或包含无法读取的内容。')
+    throw new MessageError('error.content')
   return value
 }
 
@@ -20,8 +22,15 @@ export interface MaterialFile {
   jiraKeys: string[]
 }
 
-// 只保留文件与显式标注的 Jira 编号，正文不拼入提示词。
+// 表格原样交给 DSH，插件只检查文件名和大小。
 export async function prepareFile(file: File): Promise<MaterialFile> {
+  if (/\.(xlsx|xls|csv)$/i.test(file.name)) {
+    if (!file.size) throw new MessageError('error.emptyFile')
+    const csv = /\.csv$/i.test(file.name)
+    if (file.size > (csv ? 256 * 1024 : 5 * 1024 * 1024))
+      throw new MessageError(csv ? 'error.csvSize' : 'error.excelSize')
+    return { file, jiraKeys: [] }
+  }
   const text = await readMaterial(file)
   const jiraKeys: string[] = []
   for (const line of text.split(/\r?\n/)) {

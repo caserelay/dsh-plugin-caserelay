@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import { parseDocument } from 'yaml'
 import { validRuleKey } from '@/shared/rule-refs'
 import type { BusinessRule, RuleFile, RuleMap } from '@/types/cases'
@@ -10,7 +11,7 @@ export function resolveRules(
   const rules: RuleMap = {}
   for (const key of keys) {
     const file = library.find((r) => r.key === key)
-    if (!file) throw new Error('业务规则不存在或无法读取：' + key)
+    if (!file) throw new MessageError('error.unreadableRule', { value: key })
     rules[key] = { title: file.title, body: file.body }
   }
   return rules
@@ -21,7 +22,7 @@ export function ruleFolder(path: string) {
 }
 
 export function rulePath(folder: string) {
-  if (!validRuleKey(folder)) throw new Error('业务规则路径无效。')
+  if (!validRuleKey(folder)) throw new MessageError('error.rulePath')
   return 'docs/rules/' + folder + '.md'
 }
 
@@ -39,10 +40,10 @@ export function validRule(value: unknown): value is BusinessRule {
 function header(source: string) {
   const match =
     /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(source)
-  if (!match) throw new Error('缺少业务规则 Frontmatter。')
+  if (!match) throw new MessageError('error.missingRuleMeta')
   const doc = parseDocument(match[1])
   if (doc.errors.length || doc.warnings.length)
-    throw new Error('业务规则 Frontmatter 格式有误。')
+    throw new MessageError('error.ruleFrontmatter')
   return { doc, body: source.slice(match[0].length).trim() }
 }
 
@@ -50,12 +51,12 @@ export function readRule(source: string): BusinessRule {
   const { doc, body } = header(source)
   const title = doc.get('title')
   if (typeof title !== 'string' || !validRule({ title, body }))
-    throw new Error('请填写业务规则标题和正文。')
+    throw new MessageError('error.ruleRequiredFields')
   return { title: title.trim(), body }
 }
 
 export function serializeRule(rule: BusinessRule, previous: string | null) {
-  if (!validRule(rule)) throw new Error('请填写业务规则标题和正文。')
+  if (!validRule(rule)) throw new MessageError('error.ruleRequiredFields')
   const doc =
     previous === null ? parseDocument('title: ""') : header(previous).doc
   doc.set('title', rule.title.trim())

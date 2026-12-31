@@ -1,3 +1,4 @@
+import { dictionaries } from '@/shared/messages'
 import { draftTool } from '@/host/draftTool'
 import { resultTool } from '@/host/resultTool'
 import { projectCommand } from '@/host/project'
@@ -13,7 +14,7 @@ export function apply(ctx: HostContext) {
   ctx.commands.register({
     definitionId: '@caserelay/dsh-plugin-caserelay',
     name: 'caserelay',
-    description: '打开或创建当前工作区的 CaseRelay 项目',
+    description: dictionaries.en['command.description'],
     recordInput: false,
     handler: projectCommand,
   })

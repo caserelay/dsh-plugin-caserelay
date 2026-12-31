@@ -1,7 +1,4 @@
 .caserelay-panel :is(.batch-view, .retest-form) {
-  --batch-border: 1px solid var(--dsw-alias-border-l4);
-  --batch-padding: clamp(12px, 2cqw, 20px);
-
   h1 {
     font-size: clamp(22px, 3cqw, 28px);
     line-height: 1.4;
@@ -36,14 +33,10 @@
       text-align: right;
     }
   }
+  .batch-plan + .batch-plan {
+    margin-top: 16px;
+  }
   .batch-plan {
-    border: var(--batch-border);
-    border-radius: 12px;
-    overflow: hidden;
-    header {
-      padding: 12px var(--batch-padding);
-      background: color-mix(in srgb, currentColor 3%, transparent);
-    }
     h2 span {
       margin-inline-start: 6px;
       font-size: 13px;
@@ -82,8 +75,8 @@
     grid-template-columns: auto minmax(0, 1fr) fit-content(36%) auto;
     align-items: center;
     column-gap: 14px;
-    padding: 14px var(--batch-padding);
-    border-top: var(--batch-border);
+    padding: 14px var(--card-inset);
+    border-top: var(--card-divider);
     counter-increment: batch-position;
     &::before {
       content: counter(batch-position, decimal-leading-zero);
@@ -128,7 +121,6 @@
 .caserelay-panel :is(.run-settings, .batch-plan) {
   .case-disclosure-row {
     height: auto;
-    align-items: flex-start;
   }
   .case-disclosure-title {
     flex-shrink: 1;

@@ -1,3 +1,4 @@
+import { errorNotice, msg, type Notice } from '@/shared/messages'
 import { observeToolResults } from '@/client/dsh/toolTurn'
 import { recordResult } from '@/client/dsh/record'
 import { acceptancePrompt } from '@/client/dsh/acceptance'
@@ -50,7 +51,7 @@ export function useProbe(
   const [result, setResult] = useState<ProbeState>()
   const [available, setAvailable] = useState<number[]>([])
   const [preview, setPreview] = useState('')
-  const [warning, setWarning] = useState('')
+  const [warning, setWarning] = useState<Notice>('')
   const [slow, setSlow] = useState(false)
   const [retry, setRetry] = useState(0)
   const { events, screenshot } = session
@@ -103,7 +104,7 @@ export function useProbe(
       )
       setResult((current) =>
         current?.status === 'sending'
-          ? { status: 'queued', text: '已提交，等待 Agent 接收。' }
+          ? { status: 'queued', text: '', notice: msg('status.submitted') }
           : current,
       )
     } catch (error) {
@@ -112,7 +113,8 @@ export function useProbe(
       setRun(undefined)
       setResult({
         status: 'error',
-        text: error instanceof Error ? error.message : '发送失败。',
+        text: '',
+        notice: errorNotice(error, 'error.sendFailed'),
       })
     }
   }
@@ -131,7 +133,7 @@ export function useProbe(
       Math.max(0, started + 5 * 60_000 - Date.now()),
     )
     async function finish(answer: ProbeResult) {
-      setResult({ status: 'loading', text: answer.text })
+      setResult({ status: 'loading', text: answer.text, notice: answer.notice })
       if (count && run?.steps) {
         if (!task) return
         const { available, warning, status } = await recordResult(
@@ -161,7 +163,7 @@ export function useProbe(
           ...answer,
           status: answer.status === 'passed' ? 'unknown' : answer.status,
         })
-        setWarning(error instanceof Error ? error.message : '截图读取失败。')
+        setWarning(errorNotice(error, 'error.screenshot'))
       }
     }
     const off = observeToolResults(events, (entries) => {
@@ -173,7 +175,11 @@ export function useProbe(
           current?.status === status ||
           current?.status === 'detached'
             ? current
-            : { status, text: answer?.text || '已提交，等待 Agent 接收。' },
+            : {
+                status,
+                text: answer?.text || '',
+                notice: answer?.notice ?? msg('status.submitted'),
+              },
         )
         return
       }
@@ -205,11 +211,17 @@ export function useProbe(
   function detach() {
     setResult({
       status: 'detached',
-      text: '已停止等待，Agent 可能仍在执行。请先在会话中核对结果，避免重复执行。',
+      text: '',
+      notice: msg('probe.detached'),
     })
   }
   function reload() {
-    if (detached) setResult({ status: 'queued', text: '正在检查本次回执…' })
+    if (detached)
+      setResult({
+        status: 'queued',
+        text: '',
+        notice: msg('probe.checkResult'),
+      })
     setWarning('')
     setRetry((n) => n + 1)
   }

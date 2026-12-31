@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { useMemo, useRef, useState } from 'react'
 import { Picture } from '@/client/components/StepEvidence/Picture'
 import { StepDetails } from '@/client/components/StepEvidence/StepDetails'
@@ -15,9 +16,11 @@ export function StepGallery({
   task,
   available,
   text,
+  systemNote,
   preconditionBlocked,
   cleanupIssue,
 }: StepGalleryProps) {
+  const t = useTranslation()
   const { count, actions, expected } = task
   const { results, note, reached } = useMemo(
     () => stepPlan(text, count, preconditionBlocked),
@@ -67,11 +70,13 @@ export function StepGallery({
     requested === 'precondition' ? requested : (image?.step ?? requested)
   const selected = typeof current === 'number' ? rows[current - 1] : undefined
   return (
-    <section className="step-gallery" aria-label="执行步骤">
-      {note && <p className="task-text">{note}</p>}
+    <section className="step-gallery" aria-label={t('steps.execution')}>
+      {note && (
+        <p className="task-text">{systemNote ? t.record(note) : note}</p>
+      )}
       {cleanupIssue && (
         <p className="execution-warning">
-          <b>数据清理未完成</b>
+          <b>{t('steps.cleanupIssue')}</b>
           {cleanupIssue}
         </p>
       )}
@@ -85,7 +90,7 @@ export function StepGallery({
       {preconditionBlocked && !selected && (
         <div className="step-content" ref={content}>
           <p className="execution-warning">
-            <b>前置条件阻塞</b>
+            <b>{t('status.precondition')}</b>
             {preconditionBlocked}
           </p>
           {current === 'precondition' && target !== undefined && (
@@ -97,7 +102,7 @@ export function StepGallery({
         <div className="step-content" ref={content}>
           <dl
             className="step-details"
-            aria-label={'第 ' + selected.step + ' 步详情'}
+            aria-label={t('steps.detail', { step: selected.step })}
           >
             <StepDetails {...selected} />
           </dl>
@@ -111,7 +116,7 @@ export function StepGallery({
             />
           ) : (
             !selected.notRun && (
-              <div className="step-missing">该步骤暂无截图</div>
+              <div className="step-missing">{t('steps.missingHere')}</div>
             )
           )}
         </div>

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { DeleteButton } from '@/client/components/DeleteButton'
 import { reportDeleteDetail } from './ReportSelection'
 import { RuleList } from '@/client/components/RulePicker'
@@ -46,6 +47,7 @@ export function ReportRow({
   target,
   expand,
 }: ReportRowProps) {
+  const t = useTranslation()
   const { navigate } = useProjectRouter()
   const [open, toggle] = useState(false)
   const titleRef = useRef<HTMLButtonElement>(null)
@@ -74,7 +76,7 @@ export function ReportRow({
       <header className="report-heading">
         <Checkbox
           className="report-pick"
-          label={'选择报告 ' + title}
+          label={t('report.select') + ' ' + title}
           checked={checked}
           onChange={onCheck}
         />
@@ -88,7 +90,7 @@ export function ReportRow({
               className="case-title-link"
               ref={titleRef}
               disabled={!caseExists}
-              title={caseExists ? '查看用例详情' : undefined}
+              title={caseExists ? t('case.viewDetails') : undefined}
               onClick={() =>
                 navigate(detailRoute(path), {
                   page: exceptions ? 'exceptions' : 'reports',
@@ -107,13 +109,15 @@ export function ReportRow({
             {hasHistory && (
               <>
                 <span className="report-attempt">
-                  {position ? '第 ' + position + ' 次复测' : '首次执行'}
+                  {position
+                    ? t('report.retest', { count: position })
+                    : t('report.first')}
                 </span>
                 {latest && (
                   <span className="report-latest">
                     <span aria-hidden="true">→</span>
                     <button type="button" onClick={() => jump(latest.id)}>
-                      最新复测
+                      {t('retest.latest')}
                       <ReportStatus report={latest} />
                     </button>
                   </span>
@@ -123,38 +127,36 @@ export function ReportRow({
                     type="button"
                     onClick={() => jump(history.original.id)}
                   >
-                    原报告
+                    {t('retest.original')}
                   </button>
                 )}
                 {position > 1 && previous.id !== latest?.id && (
                   <button type="button" onClick={() => jump(previous.id)}>
-                    上次复测
+                    {t('retest.previous')}
                   </button>
                 )}
                 {next && next.id !== history.latest.id && (
                   <button type="button" onClick={() => jump(next.id)}>
-                    下次复测
+                    {t('retest.next')}
                   </button>
                 )}
                 {exceptions && report.retest && (
                   <time>
-                    {new Date(report.started).toLocaleString('zh-CN')}
+                    {new Date(report.started).toLocaleString(t.locale)}
                   </time>
                 )}
               </>
             )}
           </div>
-          {caseExists === false && <small>用例已删除或不可用</small>}
+          {caseExists === false && <small>{t('case.missing')}</small>}
           {caseExists &&
             !history &&
             isException(report) &&
-            report.tool !== 'Playwright' && (
-              <small>找不到匹配的原执行计划，请打开用例重新执行。</small>
-            )}
+            report.source !== 'script' && <small>{t('retest.noPlan')}</small>}
         </div>
         <div className="report-actions">
           {history?.pending && history.latest.id === id && (
-            <small>复测任务已创建</small>
+            <small>{t('retest.created')}</small>
           )}
           {selectable && (
             <Button
@@ -162,7 +164,7 @@ export function ReportRow({
               icon={<IconRefreshOutlineRegular />}
               onClick={onRetest}
             >
-              复测
+              {t('retest.start')}
             </Button>
           )}
           <Button
@@ -178,12 +180,12 @@ export function ReportRow({
             aria-expanded={open}
             onClick={() => toggle(!open)}
           >
-            {open ? '收起报告' : '查看报告'}
+            {open ? t('report.collapse') : t('report.view')}
           </Button>
           <DeleteButton
-            kind="报告"
+            kind="report"
             title={title}
-            detail={reportDeleteDetail(report)}
+            detail={reportDeleteDetail(report, t.locale)}
             onConfirm={onDelete}
           />
         </div>

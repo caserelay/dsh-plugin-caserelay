@@ -1,22 +1,17 @@
-import { useEffect, useState } from 'react'
-import {
-  generationPrompt,
-  needsJira,
-  parseProposal,
-  ticket,
-} from '@/client/dsh/generation'
-import { observeToolResults, readToolTurn } from '@/client/dsh/toolTurn'
-import { draftToolName } from '@/shared/drafts'
+import { msg, errorNotice, MessageError } from '@/shared/messages'
+import { useEffect, useSyncExternalStore } from 'react'
+import { generationPrompt, needsJira, ticket } from '@/client/dsh/generation'
+import { generationSession } from '@/client/dsh/generationSession'
 import { targetFolder } from '@/client/utils/caseTarget'
 import type { CaseStore, CaseTarget } from '@/types/cases'
 import type { CheckSession, SessionMessage } from '@/types/execution'
-import type { GenerationRequest, TicketProposal } from '@/types/generation'
 
 export function useGeneration(session: CheckSession, store: CaseStore) {
-  const [pending, setPending] = useState<GenerationRequest>()
-  const [status, setStatus] = useState('')
-  const [error, setError] = useState('')
-  const [proposal, setProposal] = useState<TicketProposal>()
+  const drafts = generationSession(session)
+  const { progress, error, pending, proposal } = useSyncExternalStore(
+    drafts.subscribe,
+    drafts.snapshot,
+  )
   async function generate(
     value: string,
     material: SessionMessage,
@@ -24,20 +19,17 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
     target: CaseTarget,
     platforms: string[],
   ) {
-    if (status) return
-    setError('')
-    setStatus('正在核对已有用例…')
+    if (drafts.snapshot().progress || proposal) return
+    drafts.advance('prepare', msg('draft.checking'))
     try {
       const issue =
         !value.trim() && target.stage === 'regression'
           ? { key: '', url: '' }
           : ticket(value)
-      if (!issue)
-        throw new Error('请填写 Jira 编号或包含 /browse/工单编号 的链接。')
+      if (!issue) throw new MessageError('error.jiraUrl')
       const folder = targetFolder(target, issue.key)
       const { items: existing, errors } = await store.load(folder)
-      if (errors.length)
-        throw new Error('目标目录有无法读取的用例，请先检查用例列表。')
+      if (errors.length) throw new MessageError('error.folderCases')
       const id = crypto.randomUUID()
       const prompt = generationPrompt(
         id,
@@ -49,69 +41,40 @@ export function useGeneration(session: CheckSession, store: CaseStore) {
         platforms,
       )
       if (needsJira(issue, material, readIssue)) {
-        setStatus('正在检查浏览器依赖…')
+        drafts.advance('prepare', msg('draft.browser'))
         await session.dependencies.requireReady()
       }
-      setStatus(
-        material.files.length
-          ? '正在上传附件并提交生成请求…'
-          : '正在提交生成请求…',
+      drafts.advance(
+        'submit',
+        material.files.length ? msg('draft.upload') : msg('draft.submit'),
       )
       const requestId = await session.send({
         text: prompt,
         files: material.files,
       })
-      setPending({ id, requestId, key: issue.key, folder, existing, platforms })
-      setStatus('已提交，等待 Agent 接收…')
+      drafts.advance('submit', msg('draft.submitted'), {
+        id,
+        requestId,
+        key: issue.key,
+        folder,
+        existing,
+        platforms,
+      })
     } catch (e) {
-      setStatus('')
-      setError(e instanceof Error ? e.message : '无法生成用例。')
+      drafts.update({
+        error: errorNotice(e, 'error.generate'),
+      })
     }
   }
 
-  useEffect(() => {
-    if (!pending) return
-    const { events } = session
-    const { id, key, folder, existing, platforms } = pending
-    return observeToolResults(events, (entries) => {
-      const turn = readToolTurn(
-        entries,
-        id,
-        draftToolName,
-        'caserelayDrafts',
-        pending.requestId,
-      )
-      if (!turn) return
-      if (turn.status === 'running') {
-        setStatus('Agent 正在分析测试范围并生成草稿…')
-        return
-      }
-      setStatus('')
-      setPending(undefined)
-      try {
-        if (turn.status !== 'submitted') throw new Error(turn.text)
-        setProposal({
-          key,
-          folder,
-          ...parseProposal(turn.payload, id, existing, platforms),
-        })
-      } catch (e) {
-        setError(e instanceof Error ? e.message : '无法读取草稿。')
-      }
-      return true
-    })
-  }, [session, pending])
-  function stop() {
-    setPending(undefined)
-    setStatus('')
-    setError('已停止接收本次草稿。Agent 可能仍在运行，可在会话中查看。')
-  }
+  useEffect(() => drafts.watch(store), [drafts, store, pending])
   return {
     generate,
-    status,
+    progress,
     error,
     proposal,
-    reset: () => setProposal(undefined),
-    stop: pending ? stop : undefined,
+    patch: drafts.patch,
+    reset: drafts.close,
+    stop: pending ? drafts.close : undefined,
   }
 }

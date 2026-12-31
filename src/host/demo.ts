@@ -1,3 +1,4 @@
+import { MessageError, originalText } from '@/shared/messages'
 import {
   lstat,
   mkdir,
@@ -16,7 +17,7 @@ const marker = '.caserelay-todomvc'
 const signature = 'CaseRelay TodoMVC v1\n'
 const baseURL = 'https://demo.playwright.dev/todomvc/#/'
 
-export async function prepareDemo(root: string) {
+export async function prepareDemo(root: string, t = originalText) {
   const target = join(root, demoFolder)
   const existing = await lstat(target).catch((error) => {
     if (error.code !== 'ENOENT') throw error
@@ -31,10 +32,8 @@ export async function prepareDemo(root: string) {
       )) &&
       (await readFile(flag, 'utf8')) === signature
     )
-      return '已打开上次的 TodoMVC 示例。'
-    throw new Error(
-      '示例目录已被占用，未改动任何文件。请直接打开已有项目或选择其他工作区。',
-    )
+      return t('project.demoOpened')
+    throw new MessageError('error.demoExists')
   }
   const temp = await mkdtemp(join(root, '.caserelay-demo-'))
   try {
@@ -59,7 +58,7 @@ export async function prepareDemo(root: string) {
     await writeFile(join(temp, '.gitignore'), '/.caserelay/\n')
     await writeFile(join(temp, marker), signature)
     await rename(temp, target)
-    return '已创建 TodoMVC 示例项目。'
+    return t('project.demoCreated')
   } finally {
     await rm(temp, { recursive: true, force: true })
   }

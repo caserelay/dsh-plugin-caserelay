@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   IconCheckCircleFillRegular,
   IconClockOutlineRegular,
@@ -22,19 +23,20 @@ export function ReportVerdict({
   overview: ReturnType<typeof acceptanceOverview>
   latest: boolean
 }) {
+  const t = useTranslation()
   const Icon = verdictIcons[result.tone]
   const perfect = result.tone === 'success' && passed === total
   return (
     <div className="report-verdict" data-tone={result.tone}>
       <div>
-        <span>{latest ? '最新结论' : '批次结论'}</span>
+        <span>{latest ? t('report.latest') : t('report.verdict')}</span>
         <strong>
           <Icon size={15} />
-          {perfect ? '全部通过' : result.label}
+          {perfect ? t('report.allPassed') : result.label}
         </strong>
       </div>
       <div className="report-counts">
-        <span>共 {total} 条</span>
+        <span>{t('common.total', { count: total })}</span>
         <div>
           {result.summary.split(' · ').map((count) => (
             <span key={count}>{count}</span>

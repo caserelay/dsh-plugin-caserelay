@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 import { jiraPattern, slug } from '@/shared/cases'
 import { stageOf } from '@/client/utils/caseFilters'
 import type { CaseTarget, CaseItem } from '@/types/cases'
@@ -14,16 +15,13 @@ export function initialTarget(item?: CaseItem, copy = false): CaseTarget {
 
 export function targetFolder(target: CaseTarget, jira: string) {
   if (target.stage === 'jira') {
-    if (!jiraPattern.test(jira))
-      throw new Error('请填写完整的 Jira 编号，例如 DEMO-123。')
+    if (!jiraPattern.test(jira)) throw new MessageError('error.jiraKey')
     return 'jira/' + jira
   }
   if (!slug.test(target.module) || !slug.test(target.feature))
-    throw new Error(
-      '请填写业务模块和子功能，使用小写英文、数字或单个连字符，例如 tasks、edit-title。',
-    )
+    throw new MessageError('error.module')
   if (jira && !jiraPattern.test(jira))
-    throw new Error('请检查关联的 Jira 编号。')
+    throw new MessageError('error.linkedIssue')
   return 'regression/' + target.module + '/' + target.feature
 }
 

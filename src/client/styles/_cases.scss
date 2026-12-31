@@ -1,5 +1,31 @@
 .caserelay-panel {
   --case-link: var(--dsw-alias-state-business-primary, #3451b2);
+  :is(.case-group, .run-settings, .batch-plan) {
+    --card-inset: clamp(12px, 2cqw, 20px);
+    --card-divider: 1px solid var(--dsw-alias-border-l2);
+    overflow: hidden;
+    border: 1px solid var(--dsw-alias-border-l3);
+    border-radius: 12px;
+    background: var(--dsw-alias-bg-layer-1);
+    box-shadow: 0 2px 6px rgb(15 35 70 / 4%);
+    > header {
+      padding: 12px var(--card-inset);
+    }
+    > h2,
+    > header > :is(strong, h2) {
+      display: flex;
+      align-items: center;
+      &::before {
+        content: "";
+        flex: none;
+        width: 4px;
+        height: 1em;
+        margin-inline-end: 9px;
+        border-radius: 2px;
+        background: var(--case-link);
+      }
+    }
+  }
   .case-title-link {
     max-width: 100%;
     padding: 0;
@@ -78,6 +104,45 @@
   }
 }
 
+// HoverCard 的内容通过 Portal 挂载到面板外。
+.caserelay-draft-preview {
+  box-sizing: border-box;
+  width: min(212px, 70vw);
+  padding: 4px 6px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    svg {
+      flex: none;
+      color: var(--dsw-alias-label-secondary);
+    }
+  }
+  dl {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 12px;
+    margin: 9px 0 0;
+    padding-top: 9px;
+    border-top: 1px solid var(--dsw-alias-border-l4);
+  }
+  dt {
+    color: var(--dsw-alias-label-secondary);
+  }
+  dd {
+    margin: 0;
+    text-align: end;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
 .caserelay-panel .case-library {
   scroll-margin-top: 20px;
   --case-divider: var(
@@ -93,6 +158,21 @@
     gap: 8px;
   }
   .case-toolbar {
+    .generate-button[data-has-drafts] {
+      position: relative;
+      &::after {
+        content: "";
+        position: absolute;
+        top: -2px;
+        right: -2px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--dsw-alias-state-error-primary, #ef4444);
+        box-shadow: 0 0 0 2px var(--dsw-alias-bg-layer-1);
+        pointer-events: none;
+      }
+    }
     margin-bottom: 20px;
     justify-content: flex-start;
     h1 {
@@ -102,10 +182,10 @@
   .case-tools {
     display: grid;
     gap: 12px;
-    grid-template-columns: 1.1fr 0.8fr 1fr 1.15fr minmax(220px, 1.6fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(220px, 1.6fr);
     @container (min-width: 681px) {
       &[data-stage] {
-        grid-template-columns: 0.8fr 1fr 1.1fr minmax(220px, 1.4fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(220px, 1.4fr);
       }
     }
     .filters {
@@ -287,29 +367,63 @@
       > button:first-child {
         padding-inline: 15px;
         border-radius: 6px;
-        background: var(--dsw-alias-interactive-bg-hover);
       }
     }
   }
   .case-group {
     margin-top: 18px;
-    overflow: hidden;
-    border: 1px solid var(--case-divider);
-    border-radius: 10px;
     > header {
-      padding: 10px 16px;
-      background: color-mix(in srgb, currentColor 4%, transparent);
-      font-size: 14px;
+      font-size: 16px;
       strong {
         min-width: 0;
-        flex: 1;
+        flex: 1 1 8em;
       }
       a {
         color: var(--case-link);
       }
-      > span {
-        font-size: 13px;
-        color: var(--dsw-alias-label-secondary);
+    }
+    .group-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px 12px;
+      margin-inline-start: auto;
+      font-size: 13px;
+      color: var(--dsw-alias-label-secondary);
+      > button {
+        flex: none;
+        height: 32px;
+        gap: 6px;
+        padding-inline: 12px;
+        border-radius: 8px;
+        font-size: inherit;
+        font-weight: 500;
+        white-space: nowrap;
+        &:enabled {
+          --dsh-button-outline-color: color-mix(
+            in srgb,
+            currentColor 32%,
+            transparent
+          );
+          color: color-mix(
+            in srgb,
+            var(--case-link) 82%,
+            var(--dsw-alias-label-primary)
+          );
+          &:is(:hover, :focus-visible) {
+            --dsh-button-outline-color: currentColor;
+            background: color-mix(in srgb, var(--case-link) 7%, transparent);
+          }
+        }
+      }
+      .group-total {
+        margin-inline-start: 4px;
+        padding-inline-start: 10px;
+        border-inline-start: 1px solid
+          color-mix(in srgb, currentColor 24%, transparent);
+        font-variant-numeric: tabular-nums;
+        line-height: 14px;
       }
     }
     .case-actions {
@@ -318,18 +432,14 @@
     .case-row {
       grid-template-columns: auto minmax(0, 1fr) auto;
       row-gap: 6px;
-      padding: 14px 16px;
-      border-top: 1px solid var(--case-divider);
+      padding: 14px var(--card-inset);
+      border-top: var(--card-divider);
       border-bottom: 0;
     }
     .case-description {
+      margin-top: 6px;
       line-height: 1.7;
     }
-  }
-  .empty-cases {
-    text-align: center;
-    padding: 56px 12px;
-    color: var(--dsw-alias-label-secondary);
   }
 
   @container (max-width: 900px) {
@@ -434,14 +544,11 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 14px 22px;
-    padding: 16px 20px;
-    border: 1px solid var(--dsw-alias-border-l4);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--case-link) 4%, transparent);
+    gap: 14px 20px;
+    padding: 16px var(--card-inset);
 
     > h2 {
-      flex-basis: 84px;
+      flex-basis: var(--run-title-width, 84px);
       margin: 0;
       font-size: 16px;
     }
@@ -479,7 +586,7 @@
       align-items: start;
       gap: 16px;
       padding-top: 16px;
-      border-top: 1px solid var(--dsw-alias-border-l4);
+      border-top: var(--card-divider);
 
       > :is(.rule-picker, .extra-prompt) {
         display: grid;
@@ -505,6 +612,12 @@
       .extra-prompt textarea {
         box-sizing: border-box;
         width: 100%;
+        background: color-mix(
+          in srgb,
+          var(--case-link) 2%,
+          var(--dsw-alias-bg-layer-1)
+        );
+        border-color: var(--dsw-alias-border-l3);
         font-size: 14px;
         line-height: 1.5;
         &:disabled {
@@ -531,7 +644,6 @@
   }
   @container (max-width: 640px) {
     .run-settings {
-      padding: 14px;
       gap: 10px 18px;
       > h2 {
         flex-basis: 100%;

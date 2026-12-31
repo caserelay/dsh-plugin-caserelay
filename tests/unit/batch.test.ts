@@ -1,3 +1,4 @@
+import { renderNotice } from '@/shared/messages'
 import { selectedEnvironment } from '@/client/dsh/acceptance'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,6 +7,7 @@ import {
   formatBatchTitle,
   toggleCases,
   planBatch,
+  planByPlatform,
 } from '@/client/utils/batch'
 import type { CaseItem } from '@/types/cases'
 
@@ -197,6 +199,46 @@ test('prefer development when available and respect explicit environment choices
   assert.equal(selectedEnvironment([ft, production], 'pre'), undefined)
   assert.equal(selectedEnvironment([ft, production], 'production'), production)
 })
+test('双端清单按所选环境分开，同一用例每个适用平台只出现一次', () => {
+  const shared = {
+    ...item,
+    platforms: ['pc', 'mb'],
+    environments: ['ft', 'pre'],
+  }
+  const mobile = { ...other, platforms: ['mb'] }
+  const any = { ...linked, platforms: [] }
+  const pc = { ...item, path: 'jira/QA-1/CASE-0003.md' }
+  const items = [shared, mobile, any, pc]
+  const [desktop, phone] = planByPlatform(items, project, 'ft', 'both')
+  assert.deepEqual(
+    desktop.ready.map((t) => t.path),
+    [shared.path, any.path, pc.path],
+  )
+  assert.deepEqual(
+    phone.ready.map((t) => t.path),
+    [shared.path, mobile.path, any.path],
+  )
+  for (const plan of [desktop, phone]) {
+    assert.equal(plan.rows.length, 3)
+    assert.ok(
+      plan.ready.every(
+        (task) =>
+          task.environment.name === 'ft' && task.platform === plan.platform,
+      ),
+    )
+  }
+  const pre = planByPlatform(items, project, 'pre', 'both')
+  assert.deepEqual(
+    pre.map((p) => p.ready.map((t) => t.platform)),
+    [['pc'], ['mb']],
+  )
+  assert.ok(pre.every((p) => p.ready[0].environment.name === 'pre'))
+  assert.ok(
+    pre.every((p) => renderNotice(p.rows[1].reason!) === '不适用该环境'),
+  )
+  assert.equal(planByPlatform(items, project, 'ft', 'pc').length, 1)
+})
+
 test('批量追加按路径去重，各条用例保留自己的默认规则', () => {
   const a = 'tasks/RULE-0001',
     b = 'pricing/RULE-0001'

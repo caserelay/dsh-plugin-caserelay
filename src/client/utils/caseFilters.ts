@@ -13,8 +13,6 @@ export function newestFirst(left: CaseItem, right: CaseItem) {
   )
 }
 
-export const stageLabels = { jira: '需求验收', regression: '稳定回归' }
-
 export function stageOf(path: string) {
   return path.startsWith('jira/') ? 'jira' : 'regression'
 }

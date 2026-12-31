@@ -1,3 +1,4 @@
+import { MessageError } from '@/shared/messages'
 export function validateURL(value: string) {
   const url = URL.parse(value)
   if (
@@ -7,7 +8,7 @@ export function validateURL(value: string) {
     url.password ||
     /\s/.test(value)
   ) {
-    throw new Error('请填写完整的 HTTP 或 HTTPS 网址，移除账号和密码。')
+    throw new MessageError('error.url')
   }
   return value
 }
@@ -19,7 +20,7 @@ export async function parseProject(
   async function field(file: string, name: string) {
     const value = JSON.parse(await read(file))?.[name]
     if (typeof value !== 'string' || !value.trim())
-      throw new Error('请检查配置项 ' + name)
+      throw new MessageError('error.configField', { value: name })
     return value
   }
   const site = await field('default.json', 'site')

@@ -1,8 +1,9 @@
+import { msg, MessageError } from '@/shared/messages'
 import { browserReady, type BrowserDependencies } from '@/shared/dependencies'
 
 const unavailable: BrowserDependencies = { skill: 'unknown', cli: 'unknown' }
 
-export class DependencyError extends Error {}
+export class DependencyError extends MessageError {}
 
 export function dependencyStore(read: () => Promise<string | undefined>) {
   const listeners = new Set<() => void>()
@@ -69,15 +70,13 @@ export function dependencyStore(read: () => Promise<string | undefined>) {
       update({ dialog: true })
       const reason =
         result.skill === 'missing'
-          ? '当前会话找不到 ego-browser Skill'
+          ? msg('error.skillMissing')
           : result.skill === 'disabled'
-            ? '当前模型无法调用 ego-browser Skill'
+            ? msg('error.skillHidden')
             : result.cli === 'missing'
-              ? '找不到 ego-browser 命令'
-              : '无法确认浏览器依赖'
-      throw new DependencyError(
-        reason + '。请在「环境 → 依赖检查」中核对后重试。',
-      )
+              ? msg('error.cliMissing')
+              : msg('error.dependencies')
+      throw new DependencyError('notice.dependency', { reason })
     },
   }
 }

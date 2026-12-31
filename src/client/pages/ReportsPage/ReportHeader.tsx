@@ -1,3 +1,5 @@
+import { originalText } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import {
   IconChevronRightOutlineRegular,
   IconRefreshOutlineRegular,
@@ -15,6 +17,7 @@ type HeaderProps = Pick<
 >
 
 export function ReportHeader({ rows, index, exceptions, jump }: HeaderProps) {
+  const t = useTranslation()
   const {
     batch,
     batchId,
@@ -26,15 +29,16 @@ export function ReportHeader({ rows, index, exceptions, jump }: HeaderProps) {
   } = rows[0]
   const root = index.originals.get(retest?.batch ?? batch)
   // 单条复测仍使用原任务的范围，整组结论不能只统计这次重跑的用例。
-  const single = root?.kind === 'single'
+  const single = root?.kind === 'single' || rows[0].source === 'script'
   const shortId = batchId?.slice(-8) ?? batch.slice(0, 8)
-  const fallbackTitle = '批次 ' + shortId
+  const fallbackTitle = originalText('run.batchId') + ' ' + shortId
   const title = single
     ? retest
-      ? '单条复测'
-      : '单条执行'
+      ? originalText('run.singleRetest')
+      : originalText('run.single')
     : (root?.title ?? fallbackTitle)
-  const overview = root && !single ? acceptanceOverview(root, index) : undefined
+  const overview =
+    root && !single ? acceptanceOverview(root, index, t) : undefined
   const hasRetests = rows.some(
     (r) => (index.byReport.get(r.id)?.attempts.length ?? 0) > 1,
   )
@@ -53,7 +57,7 @@ export function ReportHeader({ rows, index, exceptions, jump }: HeaderProps) {
           platform={platform}
           timestamp={rows[rows.length - 1].started}
           batch={
-            title === fallbackTitle
+            title === fallbackTitle || rows[0].source === 'script'
               ? undefined
               : { id: batchId ?? batch, shortId }
           }
@@ -68,18 +72,22 @@ export function ReportHeader({ rows, index, exceptions, jump }: HeaderProps) {
             <>
               <strong>
                 {retest && <IconRefreshOutlineRegular size={14} />}
-                {retest ? '本次复测' : hasRetests ? '首次执行' : '本次执行'}
+                {retest
+                  ? t('report.thisRetest')
+                  : hasRetests
+                    ? t('report.first')
+                    : t('report.thisRun')}
               </strong>
               <span>
                 {rows.every((row) => row.status === 'passed')
-                  ? `${rows.length} 条通过`
-                  : summarizeOutcomes(rows).summary}
+                  ? t('report.passed', { count: rows.length })
+                  : summarizeOutcomes(rows, false, t).summary}
               </span>
             </>
           )}
           {incomplete && (
             <span>
-              已记录 {rows.length} / {total}
+              {t('report.recorded')} {rows.length} / {total}
             </span>
           )}
           {overview && retest && (
@@ -88,7 +96,8 @@ export function ReportHeader({ rows, index, exceptions, jump }: HeaderProps) {
               className="case-title-link"
               onClick={() => jump(retest.original)}
             >
-              原批次 #{originalBatchId?.slice(-8) ?? retest.batch.slice(0, 8)}
+              {t('report.originalBatch')}
+              {originalBatchId?.slice(-8) ?? retest.batch.slice(0, 8)}
               <IconChevronRightOutlineRegular size={14} />
             </button>
           )}

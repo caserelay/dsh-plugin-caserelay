@@ -1,12 +1,24 @@
+import {
+  msg,
+  originalText,
+  errorNotice,
+  type Notice,
+  MessageError,
+} from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
+import { loadSavedCases } from '@/client/dsh/generationSession'
 import { CaseMarkdown } from '@/client/components/CaseMarkdown'
 import { Disclosure } from '@/client/components/Disclosure'
 import { Button, Checkbox, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import { complete, parseSteps } from '@/shared/steps'
+import { GenerationHeader } from './GenerationHeader'
+import { DraftQuestions } from './DraftQuestions'
 import { CaseEditorPage } from '@/client/pages/CaseEditorPage'
 import type { DraftPreviewProps, DraftReviewProps } from '@/types/ui/generation'
 
 function Preview({ fields }: DraftPreviewProps) {
+  const t = useTranslation()
   return (
     <div>
       <b>{fields.title}</b>
@@ -15,7 +27,7 @@ function Preview({ fields }: DraftPreviewProps) {
           fields.category,
           ...fields.tags,
           ...(fields.platforms?.length ? fields.platforms : ['pc', 'mb']).map(
-            (p) => (p === 'pc' ? '电脑端' : '移动端'),
+            (p) => (p === 'pc' ? t('platform.desktop') : t('platform.mobile')),
           ),
         ]
           .filter(Boolean)
@@ -30,23 +42,24 @@ function Preview({ fields }: DraftPreviewProps) {
 export function DraftReview({
   options,
   proposal,
+  back,
   store,
   saved,
   plan,
   reset,
+  update,
 }: DraftReviewProps) {
-  const [rows, setRows] = useState(() =>
-    proposal.drafts.map((d) => ({ ...d, selected: !d.original, receipt: '' })),
-  )
+  const t = useTranslation()
+  const rows = proposal.drafts
   const [editing, setEditing] = useState<number>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const [discard, setDiscard] = useState(false)
   const folder = proposal.folder
   const selected = rows.filter((r) => r.selected && !r.receipt)
-  const done = rows.filter((r) => r.receipt)
+  const receipts = rows.map((row) => row.receipt).filter(Boolean)
   function patch(index: number, values: Partial<(typeof rows)[number]>) {
-    setRows((old) => old.map((r, i) => (i === index ? { ...r, ...values } : r)))
+    update(index, values)
     setDiscard(false)
   }
 
@@ -57,8 +70,7 @@ export function DraftReview({
     let count = 0
     try {
       const { items: current, errors } = await store.load(folder)
-      if (errors.length)
-        throw new Error('目标目录有无法读取的用例，请检查文件后再保存。')
+      if (errors.length) throw new MessageError('error.unreadableCases')
       const titles = new Set<string>()
       for (const { original, fields } of selected) {
         if (
@@ -67,20 +79,22 @@ export function DraftReview({
             (i) => i.path === original.path && i.source === original.source,
           )
         )
-          throw new Error(original.path + ' 已变更，请重新核对后生成。')
+          throw new MessageError('error.draftChanged', { path: original.path })
         if (
           titles.has(fields.title) ||
           current.some(
             (i) => i.title === fields.title && i.path !== original?.path,
           )
         )
-          throw new Error(
-            '标题重复，请修改或取消勾选「' + fields.title + '」。',
-          )
+          throw new MessageError('error.duplicateTitle', {
+            title: fields.title,
+          })
         titles.add(fields.title)
         const outline = parseSteps(fields.body)
         if (!outline || !complete(outline.steps))
-          throw new Error('请补全「' + fields.title + '」的操作与预期。')
+          throw new MessageError('error.missingExpected', {
+            title: fields.title,
+          })
       }
       for (const row of selected) {
         const fields =
@@ -95,9 +109,9 @@ export function DraftReview({
         count++
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败，请检查用例列表。')
+      setError(errorNotice(e, 'error.saveDrafts'))
     } finally {
-      if (count) saved(folder + ' 已保存 ' + count + ' 条用例')
+      if (count) saved(msg('draft.saved', { folder, count }))
       setBusy(false)
     }
   }
@@ -107,22 +121,13 @@ export function DraftReview({
     setBusy(true)
     setError('')
     try {
-      const { items } = await store.load(folder)
-      const cases = done.map((row) => {
-        const matches = items.filter(
-          (i) =>
-            i.path === folder + '/' + row.receipt &&
-            i.title === row.fields.title &&
-            i.body.replaceAll('\r\n', '\n') ===
-              row.fields.body.replaceAll('\r\n', '\n'),
-        )
-        if (matches.length !== 1)
-          throw new Error('已保存的用例发生变化，请到列表核对后执行。')
-        return matches[0]
+      const cases = await loadSavedCases(store, folder, receipts)
+      plan({
+        title: originalText('notice.savedCases', { folder }),
+        items: cases,
       })
-      plan({ title: folder + ' · 已保存用例', items: cases })
     } catch (e) {
-      setError(e instanceof Error ? e.message : '读取失败。')
+      setError(errorNotice(e, 'error.read'))
     } finally {
       setBusy(false)
     }
@@ -131,46 +136,84 @@ export function DraftReview({
   if (editing !== undefined) {
     const row = rows[editing]
     return (
-      <CaseEditorPage
-        options={options}
-        item={row.original}
-        store={store}
-        close={() => setEditing(undefined)}
-        draft={{
-          fields: row.fields,
-          apply: (fields) => {
-            patch(editing, { fields, selected: true })
-            setEditing(undefined)
-            setError('')
-          },
-        }}
-      />
+      <>
+        <GenerationHeader back={back} folder={folder} />
+        <CaseEditorPage
+          options={options}
+          item={row.original}
+          store={store}
+          close={() => setEditing(undefined)}
+          draft={{
+            fields: row.fields,
+            apply: (fields) => {
+              patch(editing, { fields, selected: true })
+              setEditing(undefined)
+              setError('')
+            },
+          }}
+        />
+      </>
     )
   }
 
   return (
     <>
-      <p>
-        新增草稿默认勾选。请先对照原用例，再选择要修改的内容。保存前不会写入项目。
-      </p>
-      {!!proposal.questions.length && (
-        <aside>
-          <h2>待确认事项</h2>
-          <ul>
-            {proposal.questions.map((q, i) => (
-              <li key={i}>{q}</li>
-            ))}
-          </ul>
-        </aside>
-      )}
+      <GenerationHeader back={back} folder={folder} error={error}>
+        <Button
+          variant="outline"
+          disabled={busy}
+          onClick={() =>
+            receipts.length === rows.length || discard
+              ? reset()
+              : setDiscard(true)
+          }
+        >
+          {discard ? t('generate.discard') : t('generate.back')}
+        </Button>
+        {discard && (
+          <Button onClick={() => setDiscard(false)}>
+            {t('common.cancel')}
+          </Button>
+        )}
+        {!!receipts.length && (
+          <Button
+            variant={receipts.length === rows.length ? 'primary' : 'outline'}
+            disabled={busy}
+            onClick={() => void openPlan()}
+          >
+            {t('draft.plan', { count: receipts.length })}
+          </Button>
+        )}
+        {receipts.length < rows.length && (
+          <Button
+            variant="primary"
+            disabled={!selected.length || busy}
+            onClick={() => void save()}
+          >
+            {busy
+              ? t('common.processing')
+              : t('draft.save', { count: selected.length })}
+          </Button>
+        )}
+      </GenerationHeader>
       {[false, true].map((update) => {
         const group = rows.filter((r) => !!r.original === update)
         return (
           !!group.length && (
-            <section key={String(update)}>
-              <h2>
-                {update ? '修改' : '新增'}（{group.length}）
-              </h2>
+            <section className="draft-group" key={String(update)}>
+              <header>
+                <h2>
+                  {t('common.count', {
+                    label: t(update ? 'generate.modified' : 'generate.new'),
+                    count: group.length,
+                  })}
+                </h2>
+                {group.some((row) => !row.receipt) && (
+                  <span>
+                    {update ? t('generate.review') : t('generate.default')}
+                  </span>
+                )}
+              </header>
               {group.map((row) => {
                 const index = rows.indexOf(row)
                 return (
@@ -184,7 +227,7 @@ export function DraftReview({
                       />
                       {row.receipt ? (
                         <Tag tone="success">
-                          已保存 {row.receipt.slice(0, -3)}
+                          {t('common.saved')} {row.receipt.slice(0, -3)}
                         </Tag>
                       ) : (
                         <Button
@@ -192,25 +235,27 @@ export function DraftReview({
                           disabled={busy}
                           onClick={() => setEditing(index)}
                         >
-                          编辑草稿
+                          {t('editor.editDraft')}
                         </Button>
                       )}
                     </header>
-                    <p>
+                    <p className="draft-description">
                       {row.original?.path} {row.fields.summary}
                     </p>
                     <Disclosure
-                      title={update ? '对照原用例' : '查看步骤与预期'}
+                      title={
+                        update ? t('generate.compare') : t('generate.steps')
+                      }
                     >
                       <div className="draft-columns">
                         {row.original && (
                           <section>
-                            <h3>原用例</h3>
+                            <h3>{t('generate.original')}</h3>
                             <Preview fields={row.original} />
                           </section>
                         )}
                         <section>
-                          <h3>生成草稿</h3>
+                          <h3>{t('generate.draft')}</h3>
                           <Preview fields={row.fields} />
                         </section>
                       </div>
@@ -222,36 +267,12 @@ export function DraftReview({
           )
         )
       })}
-      {error && <p role="alert">{error}</p>}
-      <footer>
-        {done.length < rows.length && (
-          <Button
-            variant="primary"
-            disabled={!selected.length || busy}
-            onClick={() => void save()}
-          >
-            {busy ? '处理中…' : '保存所选（' + selected.length + '）'}
-          </Button>
-        )}
-        {!!done.length && (
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void openPlan()}
-          >
-            制定执行计划（{done.length}）
-          </Button>
-        )}
-        <Button
-          disabled={busy}
-          onClick={() =>
-            done.length === rows.length || discard ? reset() : setDiscard(true)
-          }
-        >
-          {discard ? '确认放弃未保存草稿' : '返回需求'}
-        </Button>
-        {discard && <Button onClick={() => setDiscard(false)}>取消</Button>}
-      </footer>
+      {!!proposal.questions.length && (
+        <DraftQuestions
+          questions={proposal.questions}
+          defaultOpen={!rows.length}
+        />
+      )}
     </>
   )
 }

@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconGlobeOutlineRegular,
@@ -11,6 +12,7 @@ import { FilterMenu } from '@/client/components/FilterMenu'
 import type { RunOptionsProps } from '@/types/ui/execution'
 
 export function RunOptions(props: RunOptionsProps) {
+  const t = useTranslation()
   const id = useId()
   const fixed = 'fixed' in props
   const environments = fixed ? [props.fixed.environment] : props.environments
@@ -21,27 +23,29 @@ export function RunOptions(props: RunOptionsProps) {
   const platforms = fixed ? [platform] : props.platforms
   const segments = platforms.map((value) => ({
     value,
-    label: value === 'pc' ? '电脑端' : '移动端',
+    label: t(value === 'pc' ? 'platform.desktop' : 'platform.mobile'),
   }))
+  if (platforms.length > 1)
+    segments.push({ value: 'both', label: t('run.both') })
   const tab = segments.length > 1 ? id + '-' + platform : undefined
   const address = target
-    ? target.origin || '使用本机项目配置'
+    ? target.origin || t('run.local')
     : environments.length
-      ? '请先选择环境'
+      ? t('run.envRequired')
       : '—'
   return (
     <>
       <div className="batch-tools run-environment">
-        <b>环境</b>
+        <b>{t('run.environment')}</b>
         {!environments.length ? (
-          <span>没有匹配的测试环境。</span>
+          <span>{t('run.noEnv')}</span>
         ) : fixed || environments.length === 1 ? (
           <Tag>{environments[0].name}</Tag>
         ) : (
           <FilterMenu
             clearable={false}
-            label="环境"
-            placeholder="请选择环境"
+            label={t('run.environment')}
+            placeholder={t('run.chooseEnv')}
             options={environments.map(({ name }) => name)}
             value={props.environment}
             onChange={props.choose}
@@ -49,14 +53,14 @@ export function RunOptions(props: RunOptionsProps) {
         )}
       </div>
       <div className="batch-tools">
-        <b>平台</b>
+        <b>{t('run.platform')}</b>
         {fixed || segments.length === 1 ? (
           <Tag>{segments[0].label}</Tag>
         ) : (
           <div className="run-segments">
             <SegmentedControl
               id={id}
-              label="平台"
+              label={t('run.platform')}
               value={platform}
               options={segments}
               onChange={props.setPlatform}
@@ -64,7 +68,7 @@ export function RunOptions(props: RunOptionsProps) {
           </div>
         )}
       </div>
-      <div className="run-target" title="执行地址">
+      <div className="run-target" title={t('run.address')}>
         <IconGlobeOutlineRegular size={15} />
         <span>{address}</span>
       </div>
@@ -81,14 +85,15 @@ export function RunOptions(props: RunOptionsProps) {
 }
 
 export function RunActions({ children }: { children: ReactNode }) {
+  const t = useTranslation()
   const { navigate, page } = useProjectRouter()
   return (
     <div className="task-controls">
       <Button
-        title={page === 'batch' ? '离开后将清空当前批次选择' : undefined}
+        title={page === 'batch' ? t('run.leave') : undefined}
         onClick={() => navigate(paths.tasks)}
       >
-        任务中心
+        {t('task.center')}
       </Button>
       {children}
     </div>

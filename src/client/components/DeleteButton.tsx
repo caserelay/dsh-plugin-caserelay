@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconTrashOutlineRegular,
@@ -8,29 +10,30 @@ import { useState } from 'react'
 type DeleteProps = {
   onConfirm: () => Promise<void>
 } & (
-  | { kind: '用例' | '报告' | '任务'; title: string; detail: string }
-  | { kind: '历史任务'; count: number; kept: number; disabled: boolean }
+  | { kind: 'case' | 'report' | 'task'; title: string; detail: string }
+  | { kind: 'history'; count: number; kept: number; disabled: boolean }
   | {
-      kind: '批量删除'
-      subject: '用例' | '报告'
+      kind: 'bulk'
+      subject: 'case' | 'report'
       items: { key: string; title: string; detail: string }[]
       offPage: number
     }
 )
 
 export function DeleteButton(props: DeleteProps) {
+  const t = useTranslation()
   // 打开时固定确认文案和回调，避免清空范围随后台进度扩大。
   const [dialog, setDialog] = useState<DeleteProps>()
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const clear = props.kind === '历史任务'
-  const action = clear ? '清空' : '删除'
-  const batch = props.kind === '批量删除'
+  const [error, setError] = useState<Notice>('')
+  const clear = props.kind === 'history'
+
+  const batch = props.kind === 'bulk'
   const label = clear
-    ? '一键清空任务'
+    ? t('delete.clearHistory')
     : batch
-      ? '批量删除'
-      : '删除' + props.kind
+      ? t('delete.bulk')
+      : t(`delete.${props.kind}`)
 
   async function submit() {
     if (!dialog || busy) return
@@ -40,7 +43,7 @@ export function DeleteButton(props: DeleteProps) {
       await dialog.onConfirm()
       setDialog(undefined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败，请刷新后重试。')
+      setError(errorNotice(e, 'error.delete'))
     } finally {
       setBusy(false)
     }
@@ -61,14 +64,18 @@ export function DeleteButton(props: DeleteProps) {
           setError('')
         }}
       >
-        {batch ? `批量删除（${props.items.length}）` : clear ? label : '删除'}
+        {batch
+          ? t('common.count', { label, count: props.items.length })
+          : clear
+            ? label
+            : t('common.delete')}
       </Button>
       {dialog && (
         <Modal
           open
           tone="warning"
           title={label}
-          closeLabel="关闭"
+          closeLabel={t('common.close')}
           onClose={() => {
             if (!busy) setDialog(undefined)
           }}
@@ -79,7 +86,7 @@ export function DeleteButton(props: DeleteProps) {
                 disabled={busy}
                 onClick={() => setDialog(undefined)}
               >
-                取消
+                {t('common.cancel')}
               </Button>
               <Button
                 className="caserelay-confirm-delete"
@@ -87,23 +94,27 @@ export function DeleteButton(props: DeleteProps) {
                 disabled={busy}
                 onClick={() => void submit()}
               >
-                {busy ? `正在${action}…` : `确认${action}`}
+                {clear
+                  ? t(busy ? 'delete.clearing' : 'delete.confirmClear')
+                  : t(busy ? 'delete.progress' : 'delete.accept')}
               </Button>
             </>
           }
         >
           <div className="caserelay-delete-content">
-            {dialog.kind === '批量删除' ? (
+            {dialog.kind === 'bulk' ? (
               <>
                 <strong>
-                  确定删除选中的 {dialog.items.length}
-                  {dialog.subject === '报告' ? ' 份报告' : ' 条用例'}吗？
+                  {t(
+                    dialog.subject === 'report'
+                      ? 'delete.selectedReports'
+                      : 'delete.selectedCases',
+                    { count: dialog.items.length },
+                  )}
                 </strong>
                 {dialog.offPage > 0 && (
                   <small>
-                    其中 {dialog.offPage}{' '}
-                    {dialog.subject === '报告' ? '份' : '条'}
-                    不在当前页，请核对删除清单。
+                    {t('delete.offPage', { count: dialog.offPage })}
                   </small>
                 )}
                 <ol className="delete-case-list">
@@ -115,35 +126,39 @@ export function DeleteButton(props: DeleteProps) {
                   ))}
                 </ol>
               </>
-            ) : dialog.kind === '历史任务' ? (
+            ) : dialog.kind === 'history' ? (
               <>
-                <strong>
-                  确定清空当前项目的 {dialog.count} 条历史任务吗？
-                </strong>
+                <strong>{t('delete.history', { count: dialog.count })}</strong>
                 <small>
-                  本次操作覆盖所有分页。
-                  {dialog.kept > 0 &&
-                    `保留 ${dialog.kept} 条尚未结束或仍被复测、重跑引用的任务。`}
+                  {t('delete.allPages')}
+                  {dialog.kept > 0 && t('delete.kept', { count: dialog.kept })}
                 </small>
               </>
             ) : (
               <>
                 <strong>
-                  确定删除{dialog.kind}「{dialog.title}」吗？
+                  {t(
+                    dialog.kind === 'case'
+                      ? 'delete.confirmCase'
+                      : dialog.kind === 'task'
+                        ? 'delete.confirmTask'
+                        : 'delete.confirmReport',
+                    { title: dialog.title },
+                  )}
                 </strong>
                 <small>{dialog.detail}</small>
               </>
             )}
             <p>
-              {dialog.kind === '批量删除' && dialog.subject === '报告'
-                ? '将删除所选报告及其专属归档截图，更新批次汇总。用例、任务、本地取证和未选报告都会保留。'
-                : dialog.kind === '用例' || dialog.kind === '批量删除'
-                  ? '将删除用例文件，并解除其他用例对它的关联。业务规则和历史报告会保留。'
-                  : dialog.kind !== '报告'
-                    ? '将永久删除本地任务文件，包括执行计划和追加提示词。用例、报告、截图和回执都会保留。'
-                    : '将删除这份报告及其归档截图。用例、任务记录和其他报告会保留。'}
+              {dialog.kind === 'bulk' && dialog.subject === 'report'
+                ? t('delete.reportsHint')
+                : dialog.kind === 'case' || dialog.kind === 'bulk'
+                  ? t('delete.casesHint')
+                  : dialog.kind !== 'report'
+                    ? t('delete.tasksHint')
+                    : t('delete.reportHint')}
             </p>
-            {error && <p role="alert">{error}</p>}
+            {error && <p role="alert">{t.message(error)}</p>}
           </div>
         </Modal>
       )}

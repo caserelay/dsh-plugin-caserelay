@@ -1,3 +1,5 @@
+import { errorNotice, type Notice } from '@/shared/messages'
+import { useTranslation } from '@/client/i18n'
 import { Button, Input, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState } from 'react'
 import { CaseMarkdown } from '@/client/components/CaseMarkdown'
@@ -17,12 +19,13 @@ export function RuleEditor({
   save: CaseStore['saveRule']
   close: () => void
 }) {
+  const t = useTranslation()
   const [title, setTitle] = useState(item?.title ?? '')
   const [body, setBody] = useState(item?.body ?? '')
   const [preview, setPreview] = useState(false)
   const [removing, setRemoving] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<Notice>('')
   const initial = item?.key.split('/')[0] ?? ''
   const [group, setGroup] = useState(initial)
   const moving = !!item && group !== initial
@@ -45,7 +48,7 @@ export function RuleEditor({
       })
       close()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '更新业务规则失败。')
+      setError(errorNotice(e, 'error.ruleUpdate'))
       setBusy(false)
     }
   }
@@ -53,8 +56,8 @@ export function RuleEditor({
     <Modal
       open
       className="caserelay-rule-editor caserelay-panel"
-      title={item ? '编辑规则 · ' + item.key : '新建规则'}
-      closeLabel="关闭"
+      title={item ? t('rule.edit') + ' ' + item.key : t('rule.new')}
+      closeLabel={t('common.close')}
       onClose={() => {
         if (!busy) close()
       }}
@@ -66,14 +69,14 @@ export function RuleEditor({
               disabled={busy}
               onClick={() => setRemoving(true)}
             >
-              删除规则
+              {t('rule.delete')}
             </Button>
           )}
           <Button
             disabled={busy}
             onClick={() => (removing ? setRemoving(false) : close())}
           >
-            {removing ? '取消' : '关闭'}
+            {removing ? t('common.cancel') : t('common.close')}
           </Button>
 
           <Button
@@ -81,72 +84,66 @@ export function RuleEditor({
             disabled={busy || (!removing && !canSave)}
             onClick={() => void submit()}
           >
-            {removing ? '确认删除' : '保存规则'}
+            {removing ? t('delete.confirm') : t('rule.save')}
           </Button>
         </>
       }
     >
       <div className="rule-form">
         {removing ? (
-          <p>确定删除「{item?.title}」？历史任务仍保留执行时的规则快照。</p>
+          <p>{t('rule.remove', { title: item?.title })}</p>
         ) : (
           <>
             <div className="rule-tools">
-              <span>
-                {moving
-                  ? '换组后自动重新编号，并更新引用它的用例。'
-                  : '组内自动编号，规则可在用例和执行时选择。'}
-              </span>
+              <span>{moving ? t('rule.moveHint') : t('rule.newHint')}</span>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setPreview(!preview)}
               >
-                {preview ? '编辑 Markdown' : '预览规则'}
+                {preview ? t('editor.markdown') : t('rule.preview')}
               </Button>
             </div>
             {preview ? (
               <section>
-                <h3>{title || '未填写标题'}</h3>
-                <CaseMarkdown text={body || '未填写规则正文'} />
+                <h3>{title || t('rule.noTitle')}</h3>
+                <CaseMarkdown text={body || t('rule.noBody')} />
               </section>
             ) : (
               <>
                 <ChoiceInput
-                  label="规则分组"
+                  label={t('rule.group')}
                   value={group}
                   onChange={setGroup}
                   options={groups.map((id) => ({ id, label: id }))}
-                  placeholder="选择或输入分组，如 pricing"
+                  placeholder={t('rule.groupHint')}
                   disabled={busy}
                 />
                 {group && !validGroup(group) && (
-                  <small role="alert">
-                    请用小写字母、数字或中文，可用短横线分隔。请避开系统保留名。
-                  </small>
+                  <small role="alert">{t('rule.groupHelp')}</small>
                 )}
                 <label>
-                  规则标题
+                  {t('rule.title')}
                   <Input
-                    placeholder="例如，订单金额换算"
+                    placeholder={t('rule.titleHint')}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                   />
                 </label>
                 <label>
-                  规则正文 · Markdown
+                  {t('rule.body')}
                   <textarea
                     rows={11}
                     value={body}
                     onChange={(e) => setBody(e.target.value)}
-                    placeholder="填写计算方式、适用条件和判定标准。请勿填写凭据或敏感信息。"
+                    placeholder={t('rule.bodyHint')}
                   />
                 </label>
               </>
             )}
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert">{t.message(error)}</p>}
       </div>
     </Modal>
   )

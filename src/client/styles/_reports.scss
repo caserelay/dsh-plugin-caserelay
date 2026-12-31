@@ -1,6 +1,9 @@
 .caserelay-panel .reports-page {
   > header {
     margin-bottom: 16px;
+    h2 {
+      margin: 0;
+    }
   }
   > p {
     margin-top: 12px;
@@ -272,6 +275,28 @@
         gap: 2px 12px;
       }
     }
+  }
+  .report-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    font-size: 13px;
+    color: var(--dsw-alias-label-secondary);
+    overflow-wrap: anywhere;
+    code {
+      user-select: text;
+    }
+    a {
+      margin-left: auto;
+      color: var(--dsw-alias-link-primary, #4263eb);
+    }
+  }
+  .report-note .report-info {
+    margin-bottom: 6px;
+  }
+  .report-body .report-info {
+    padding-top: 12px;
   }
   .report-issue,
   .report-note {

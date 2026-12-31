@@ -1,3 +1,4 @@
+import { originalText, MessageError } from '@/shared/messages'
 import { caseFile, validFolder } from '@/shared/cases'
 import type { Report, RetestLink } from '@/types/reports'
 
@@ -44,24 +45,27 @@ export function sameRetest(a?: RetestLink, b?: RetestLink) {
 }
 
 export const outcomes = {
-  passed: '通过',
-  flaky: '重试通过',
-  failed: '失败',
-  error: '执行异常',
-  blocked: '阻塞',
-  cancelled: '已中断',
-  unknown: '待核实',
+  passed: originalText('status.passed'),
+  flaky: originalText('status.flaky'),
+  failed: originalText('status.failed'),
+  error: originalText('status.error'),
+  blocked: originalText('status.blocked'),
+  cancelled: originalText('status.interrupted'),
+  unknown: originalText('status.unknown'),
 }
 
 export function outcomeLabel(
   report: Pick<Report, 'status' | 'preconditionBlocked'>,
 ) {
-  return report.preconditionBlocked ? '前置条件阻塞' : outcomes[report.status]
+  return report.preconditionBlocked
+    ? originalText('status.precondition')
+    : outcomes[report.status]
 }
 
 export function summarizeOutcomes(
   rows: readonly { status?: Report['status'] }[],
   stopped = false,
+  t = originalText,
 ) {
   const counts = {
     passed: 0,
@@ -80,9 +84,14 @@ export function summarizeOutcomes(
   }
   const summary = (Object.keys(counts) as Report['status'][])
     .filter((key) => key === 'passed' || counts[key])
-    .map((key) => outcomes[key] + ' ' + counts[key])
+    .map(
+      (key) =>
+        t(key === 'cancelled' ? 'status.interrupted' : `status.${key}`) +
+        ' ' +
+        counts[key],
+    )
   if (stopped && completed < rows.length)
-    summary.push('未执行 ' + (rows.length - completed))
+    summary.push(t('status.notRun') + ' ' + (rows.length - completed))
   const tone = counts.failed
     ? 'danger'
     : counts.error || counts.blocked || counts.unknown
@@ -104,7 +113,7 @@ export function reportsForCase(reports: Record<string, Report>, path: string) {
 export function parseReport(input: unknown): Report {
   const r = input as Report
   const invalid = () => {
-    throw new Error('验收报告格式无效。')
+    throw new MessageError('error.reportFormat')
   }
   if (
     !r ||

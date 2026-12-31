@@ -1,3 +1,4 @@
+import { MessageError, dictionaries } from '@/shared/messages'
 import { draftPayload, draftToolName } from '@/shared/drafts'
 import { caseFile, platformOptions } from '@/shared/cases'
 import { currentTask } from '@/host/task'
@@ -11,7 +12,7 @@ export const draftTool = {
   name: draftToolName,
   host: 'independent',
   description:
-    '根据 Jira 工单、PRD 或测试清单，为当前 CaseRelay 生成任务提交全部用例草稿和待确认事项。仅预览，不写文件。无可生成的用例时提交空 cases。',
+    '为当前 CaseRelay 生成任务一次提交完整用例草稿和待确认事项。仅预览，不写文件。无可生成的用例时提交空 cases。',
   parameters: {
     type: 'object',
     additionalProperties: false,
@@ -20,10 +21,13 @@ export const draftTool = {
       runId: { type: 'string', description: '生成任务的 UUID' },
       questions: {
         ...list,
-        description: '需求疑问或无法读取工单的原因，无疑问时传空数组',
+        description:
+          '待补齐的变体逐条注明执行编号或来源位置、缺失内容和已知解除条件。也可填写需求疑问、读取异常，无疑问时传空数组',
       },
       cases: {
         type: 'array',
+        description:
+          '只提交操作与预期完整的用例。不同执行编号分别生成，标题区分变体，摘要保留原执行编号。',
         items: {
           type: 'object',
           additionalProperties: false,
@@ -63,13 +67,13 @@ export const draftTool = {
   output: {
     schema: { type: 'boolean' },
     render: () => [
-      { type: 'text', text: '草稿已提交到 CaseRelay 面板，等待用户选择保存。' },
+      { type: 'text', text: dictionaries.en['command.draftReceived'] },
     ],
     presentationMeta: (args: DraftPayload) => ({ caserelayDrafts: args }),
   },
   async execute(args: unknown, exec: ToolExecution) {
     const task = await currentTask(exec)
-    if (task.kind !== 'drafts') throw new Error('仅在生成用例任务中提交草稿。')
+    if (task.kind !== 'drafts') throw new MessageError('error.draftTaskOnly')
     const { cases } = draftPayload(args, task.id)
     for (const [index, row] of cases.entries()) {
       if (
@@ -77,9 +81,7 @@ export const draftTool = {
         row.file !== '' &&
         (typeof row.file !== 'string' || !caseFile.test(row.file))
       )
-        throw new Error(
-          '第 ' + (index + 1) + ' 条草稿请仅填写已有文件名，不要包含路径。',
-        )
+        throw new MessageError('error.draftFileOnly', { index: index + 1 })
       if (
         typeof row.title !== 'string' ||
         !row.title.trim() ||
@@ -93,9 +95,7 @@ export const draftTool = {
             step.expected.trim(),
         )
       )
-        throw new Error(
-          '请补全第 ' + (index + 1) + ' 条草稿的标题、操作和预期。',
-        )
+        throw new MessageError('error.draftRequired', { index: index + 1 })
     }
     return true
   },

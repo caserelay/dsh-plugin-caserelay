@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import { useState, useRef } from 'react'
 import { useCatalog } from '@/client/hooks/useCases'
@@ -22,6 +23,7 @@ export function ReportGroup({
   targetId,
   expand,
 }: ReportGroupProps) {
+  const t = useTranslation()
   const { navigate } = useProjectRouter()
   const { casePaths, loading } = useCatalog()
   const group = useRef<HTMLElement>(null)
@@ -52,7 +54,7 @@ export function ReportGroup({
           <ReportCheck
             selection={selection}
             items={candidates}
-            label={'全选可复测项（' + candidates.length + '）'}
+            label={t('retest.select', { count: candidates.length })}
           />
           <Button
             size="sm"
@@ -60,7 +62,7 @@ export function ReportGroup({
             disabled={!selected.length}
             onClick={() => setConfirm(selected.map((r) => r.id))}
           >
-            批量复测（{selected.length}）
+            {t('retest.selected', { count: selected.length })}
           </Button>
         </div>
       )}

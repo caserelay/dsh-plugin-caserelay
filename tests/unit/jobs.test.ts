@@ -1,3 +1,4 @@
+import { renderNotice } from '@/shared/messages'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -5,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as flush } from 'node:timers/promises'
 import { planJob, TaskQueue } from '@/client/tasks/queue'
+import { startPlans } from '@/client/utils/batch'
 import { TaskActivity } from '@/client/tasks/activity'
 import type { EventEntry } from '@/types/dsh/events'
 import { acceptancePrompt } from '@/client/dsh/acceptance'
@@ -188,7 +190,7 @@ test('模型传输失败时优先读取回执，无回执才记执行异常并�
   const error = await disconnect(1, false)
   assert.equal(error.status, 'error')
   assert.match(error.text, /模型通信失败.*DeepSeek Messages transport failed/)
-  assert.match(jobs.get(id)!.note, /执行异常.*下一条用例/)
+  assert.match(renderNotice(jobs.get(id)!.note), /执行异常.*下一条用例/)
   assert.equal(jobs.get(id)!.state, 'paused')
   assert.deepEqual(sent, [row(1).path, row(2).path])
   const index = indexRetests([...jobs.values()], queue.snapshot().reports)
@@ -311,6 +313,69 @@ test('恢复混合批次后只发送当前用例分组的规则，共用提示�
   assert.match(prompts[1], /只更新标题/)
   assert.doesNotMatch(prompts[1], /按下单汇率换算/)
   assert.ok(prompts.every((text) => text.endsWith('统一检查')))
+})
+
+test('同一用例双端执行按顺序派发，分别去重、保存报告和复测', async (t) => {
+  const { session, jobs, receipts, reports, sent, prompts } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const desktop = row(1)
+  const mobile = { ...desktop, task: { ...desktop.task, platform: 'mb' } }
+  const start = () =>
+    startPlans(queue, '双端', 'single', [[desktop], [mobile]], '检查标题')
+  const ids = await start()
+  assert.deepEqual(await start(), ids)
+  await flush()
+  assert.equal(jobs.size, 2)
+  assert.deepEqual(sent, [desktop.path])
+  assert.deepEqual(queue.snapshot().scheduled, ids)
+  for (const [i, id] of ids.entries()) {
+    const job = jobs.get(id)!
+    const run = job.rows[0].run!
+    const platform = i === 0 ? 'pc' : 'mb'
+    assert.equal(job.rows[0].task!.platform, platform)
+    assert.ok(prompts[i].includes('平台 ' + platform))
+    assert.ok(prompts[i].endsWith('检查标题'))
+    receipts.set(run.id, {
+      runId: run.id,
+      steps: [{ status: 'FAIL', actual: '标题不符' }],
+    })
+    await queue.reload()
+    await flush()
+    const report = reports.get(run.id)!
+    assert.equal(report.platform, platform)
+    assert.equal(report.batch, id)
+    assert.equal(report.environment, 'pre')
+  }
+  assert.deepEqual(sent, [desktop.path, mobile.path])
+  assert.equal(reports.size, 2)
+  const index = indexRetests([...jobs.values()], Object.fromEntries(reports))
+  const [pc, mb] = [...reports.keys()]
+  assert.equal(retestPlan(index, [mb]).rows[0].task?.platform, 'mb')
+  assert.throws(() => retestPlan(index, [pc, mb]), /同一原批次/)
+})
+
+test('第二个平台保存失败时保留已保存的任务并提示用户', async (t) => {
+  const { session, jobs, sent } = fixture()
+  const queue = new TaskQueue(session)
+  t.after(queue.connect())
+  await flush()
+  const save = session.jobs.save
+  session.jobs.save = async (job) => {
+    if (job.rows[0].task?.platform === 'mb') throw new Error('保存失败')
+    return save(job)
+  }
+  const pc = row(1)
+  const mb = { ...pc, task: { ...pc.task, platform: 'mb' } }
+  await assert.rejects(
+    startPlans(queue, '整组', 'batch', [[pc], [mb]]),
+    /电脑端任务已创建.*移动端任务创建失败.*保存失败/,
+  )
+  await flush()
+  assert.equal(jobs.size, 1)
+  assert.equal([...jobs.values()][0].rows[0].task?.platform, 'pc')
+  assert.deepEqual(sent, [pc.path])
 })
 
 test('批量提示词只保存一份，跳过不适用用例，恢复后继续逐条追加', async (t) => {
@@ -477,7 +542,7 @@ test('single and batch share one queue, changed inputs pause without submission'
   assert.equal(jobs.get(id)!.state, 'finished')
   assert.equal(jobs.get(id)!.rows[0].status, 'unknown')
   assert.equal(jobs.get(next)!.state, 'paused')
-  assert.match(jobs.get(next)!.note, /版本变化/)
+  assert.match(renderNotice(jobs.get(next)!.note), /版本变化/)
   assert.equal(jobs.get(next)!.rows[0].run, undefined)
 })
 
@@ -661,14 +726,14 @@ test('停止派发后仍能重试终止，收到中断事件才确认，剩余�
   await q.control(id, 'stop')
   await flush()
   assert.equal(awaitingStop(jobs.get(id)!), true)
-  assert.match(jobs.get(id)!.note, /重试终止/)
+  assert.match(renderNotice(jobs.get(id)!.note), /重试终止/)
   assert.deepEqual(q.snapshot().scheduled, [])
   await q.control(id, 'resume')
   assert.equal(jobs.get(id)!.state, 'stopped')
   session.cancelRun = async () => 'requested'
   await q.control(id, 'stop')
   await flush()
-  assert.match(jobs.get(id)!.note, /等待 DSH 确认/)
+  assert.match(renderNotice(jobs.get(id)!.note), /等待 DSH 确认/)
   assert.equal(reports.size, 0)
   session.events.getSnapshot = () => ({
     entries: [
@@ -712,7 +777,7 @@ test('撤回 DSH 排队消息后直接结束，保留未执行状态，不生成
   assert.equal(jobPending(stopped), false)
   assert.ok(stopped.rows.every((item) => !item.status && !item.run))
   assert.equal(jobStartedAt(stopped), undefined)
-  assert.match(stopped.note, /撤回/)
+  assert.match(renderNotice(stopped.note), /撤回/)
   assert.deepEqual(sent, [row(1).path])
   assert.equal(reports.size, 0)
 })

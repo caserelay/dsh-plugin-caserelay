@@ -1,3 +1,4 @@
+import { type SystemMessage } from '@/shared/messages'
 import type {
   SessionEventChange,
   SessionEventWindow,
@@ -19,6 +20,7 @@ export interface EventEntry {
 }
 
 export interface RunEvent {
+  time?: number
   type: string
   data: {
     content?: EventBlock[]
@@ -35,4 +37,8 @@ export type EventBlock = { type: string; text?: string }
 
 export type ToolTurn =
   | { status: 'submitted'; payload: unknown }
-  | { status: 'running' | 'unknown' | 'error' | 'cancelled'; text: string }
+  | {
+      status: 'running' | 'unknown' | 'error' | 'cancelled'
+      text: string
+      notice: SystemMessage
+    }

@@ -8,7 +8,7 @@ interface PageControlsProps {
 }
 
 export interface PaginationProps extends PageControlsProps {
-  unit: '条' | '批'
+  unit: 'items' | 'batches'
   size: number
   resize: (size: number) => void
 }

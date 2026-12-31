@@ -1,3 +1,4 @@
+import { msg, type Notice, MessageError } from '@/shared/messages'
 import { readMarkdownReport, type Summary } from '@/shared/markdown-report'
 import type { Job } from '@/types/jobs'
 import { linkArchive } from '@/shared/archive'
@@ -9,7 +10,7 @@ import {
   environmentPattern,
 } from '@/shared/reports'
 import {
-  insideWorkspace,
+  readWorkspaceBytes,
   workspaceLocation,
   runProjectCommand,
 } from '@/client/dsh/project'
@@ -45,18 +46,11 @@ export function reportStore(
       }
     },
     async save(report: Report) {
-      const reply = await ctx.remote.commands.execute(
-        id,
-        '/caserelay save-report ' + JSON.stringify(report),
-        [],
-      )
-      if (!reply.ok) throw new Error(reply.error.message)
-      if (reply.value?.result?.kind !== 'success')
-        throw new Error(reply.value?.result?.text || '保存失败。')
+      await runProjectCommand(ctx, id, 'save-report ' + JSON.stringify(report))
       listeners.forEach((fn) => fn())
     },
     async remove(target: Report | Report[]) {
-      if (!isCurrent()) throw new Error('工作区已切换。')
+      if (!isCurrent()) throw new MessageError('error.workspaceChanged')
       const items = Array.isArray(target) ? target : [target]
       // 刚完成的任务可能仍使用内存中的回执，整批只补读一次归档。
       const saved = items.some((r) => !originals.has(r))
@@ -74,10 +68,10 @@ export function reportStore(
           r.platform !== report.platform ||
           r.status !== report.status
         )
-          throw new Error('报告已变化，请刷新后再删除。')
+          throw new MessageError('error.reportChanged')
         return originals.get(r)!
       })
-      if (!isCurrent()) throw new Error('工作区已切换。')
+      if (!isCurrent()) throw new MessageError('error.workspaceChanged')
       await runProjectCommand(
         ctx,
         id,
@@ -87,9 +81,9 @@ export function reportStore(
     },
     async load(jobs: Job[] = []) {
       const root = ctx.sessions.list.getSnapshot().byId[id]?.cwd ?? ''
-      if (!root) throw new Error('请重新打开工作区。')
+      if (!root) throw new MessageError('error.reopen')
       const reports: Report[] = [],
-        errors: string[] = [],
+        errors: Notice[] = [],
         paths: string[] = []
       const plans = new Map<string, Summary>()
       const ids = new Set<string>()
@@ -100,9 +94,10 @@ export function reportStore(
             errors.push(list.error.message)
           return
         }
-        if (list.value.path !== dir) throw new Error('报告目录无效。')
+        if (list.value.path !== dir)
+          throw new MessageError('error.reportFolder')
         if (list.value.truncated)
-          errors.push(dir + ' 目录过大，部分报告未加载。')
+          errors.push(msg('error.reportFolderLimit', { path: dir }))
         for (const e of list.value.entries) {
           if (!e.name || /[\\/:]/.test(e.name) || e.name.startsWith('.'))
             continue
@@ -130,18 +125,14 @@ export function reportStore(
       }
       async function read(path: string) {
         try {
-          const reply = await files.readBytes(
+          const reply = await readWorkspaceBytes(
+            files,
             id,
-            workspaceLocation(root, path),
-            {},
+            root,
+            path,
+            4 * 1024 * 1024,
           )
-          if (
-            !reply.ok ||
-            !reply.value.eof ||
-            reply.value.data.length > 4 * 1024 * 1024 ||
-            !insideWorkspace(root, reply.value.absolutePath, path)
-          )
-            throw new Error()
+          if (!reply.ok) throw new Error(reply.error.message)
           const source = new TextDecoder('utf-8', {
             fatal: true,
             ignoreBOM: true,
@@ -157,14 +148,25 @@ export function reportStore(
           if (legacy && path !== legacyReportFolder + '/' + item.id + '.json')
             throw new Error()
           if (ids.has(item.id)) {
-            if (!legacy) errors.push('重复报告编号 ' + item.id)
+            if (!legacy)
+              errors.push(msg('error.reportRepeated', { value: item.id }))
             return
           }
           ids.add(item.id)
           originals.set(item, { path, source })
           reports.push(item)
-        } catch {
-          errors.push('无法读取 ' + path)
+        } catch (error) {
+          if (!(error instanceof MessageError)) {
+            errors.push(msg('error.pathRead', { value: path }))
+            return
+          }
+          const reason = error.notice
+          // Report field validators receive a path relative to the environment.
+          errors.push(
+            reason.params?.path
+              ? msg(reason.key, { ...reason.params, path })
+              : msg('notice.context', { context: path, reason }),
+          )
         }
       }
       for (const directory of [reportFolder, legacyReportFolder]) {

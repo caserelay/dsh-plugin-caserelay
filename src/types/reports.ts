@@ -1,3 +1,4 @@
+import type { ReportSource } from '@/shared/report-fields'
 import type { RuleMap } from '@/types/cases'
 import type { outcomes } from '@/shared/reports'
 import type { Acceptance, ExecutionNotes } from '@/types/execution'
@@ -21,6 +22,14 @@ export interface Report extends ExecutionNotes {
   needsPlan?: boolean
   snapshots?: RuleMap
   assets?: Record<number, string>
+  source?: ReportSource
+  duration?: number
+  reportUrl?: string
+  testLocation?: string
+  attempts?: number
+  actualResult?: string
+  evidence?: string
+  failureReason?: string
   tool?: string
   site?: string
   caseRevision?: string

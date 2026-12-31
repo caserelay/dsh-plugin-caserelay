@@ -1,3 +1,4 @@
+import { renderNotice, dictionaryText } from '@/shared/messages'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
@@ -49,7 +50,10 @@ const env = {
   version: 'private-env-version',
 }
 
-function fixture(root: string) {
+function fixture(
+  root: string,
+  format: 'bytes' | 'blob' | 'arrayBuffer' = 'bytes',
+) {
   const ctx = {
     sessions: { list: { getSnapshot: () => ({ byId: { s: { cwd: root } } }) } },
     remote: {
@@ -82,10 +86,19 @@ function fixture(root: string) {
               }
             : { ok: false, error: { code: 'workspace-file/not-found' } }
         },
-        readBytes: async (_: string, { path }: { path: string }) => ({
-          ok: true,
-          value: { absolutePath: path, eof: true, data: await readFile(path) },
-        }),
+        readBytes: async (_: string, { path }: { path: string }) => {
+          const bytes = await readFile(path)
+          const data =
+            format === 'blob'
+              ? new Blob([bytes])
+              : format === 'arrayBuffer'
+                ? Uint8Array.from(bytes).buffer
+                : bytes
+          return {
+            ok: true,
+            value: Object.freeze({ absolutePath: path, eof: true, data }),
+          }
+        },
       },
     },
   } as unknown as ClientContext
@@ -183,6 +196,31 @@ async function record(
   await saveJob(root, job)
   return run.id
 }
+
+test('DSH Blob 和 ArrayBuffer 可读取用例、规则、任务、报告与截图', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'caserelay-bytes-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const rows = await setup(root, 1)
+  const job = planJob('单条执行', 'single', rows)
+  await saveJob(root, job)
+  const id = await record(root, job, 0, 'passed')
+  for (const format of ['blob', 'arrayBuffer'] as const) {
+    const { ctx, store } = fixture(root, format)
+    const cases = await caseStore(ctx, 's', () => 's').load()
+    assert.deepEqual(cases.errors, [])
+    assert.deepEqual(cases.ruleErrors, [])
+    assert.equal(cases.items[0].title, rows[0].title)
+    assert.deepEqual(cases.items[0].resolvedRules, rules)
+    const tasks = await jobStore(ctx, 's').load()
+    assert.deepEqual(tasks.errors, [])
+    assert.equal(tasks.jobs[0].id, job.id)
+    const result = await store.load(tasks.jobs)
+    assert.deepEqual(result.errors, [])
+    assert.equal(result.reports[0].status, 'passed')
+    const image = await readScreenshot(ctx, 's', id, 1, store.asset(id, 1))
+    assert.deepEqual(Buffer.from(await image.arrayBuffer()), png)
+  }
+})
 
 test('只复制 docs 和 config 后，仍可查看截图和规则、复测原批次并更新整单', async (t) => {
   const parent = await mkdtemp(join(tmpdir(), 'caserelay-team-'))
@@ -290,6 +328,7 @@ test('执行异常保留已有截图，单列批次统计，复测通过后保�
   const fields = frontmatter(
     await readFile(join(folder, 'batches', batchId + '.md'), 'utf8'),
   )
+  assert.equal(fields.source, 'plugin')
   assert.equal(fields.ERROR, 1)
   assert.equal(fields.FAIL, 0)
   assert.equal(fields.completed, 2)
@@ -346,6 +385,7 @@ test('保存单条重跑任务时核对历史执行异常，拒绝没有异常�
     job.rows[0].path.slice(0, -3) + '_' + batch + '.md',
   )
   const fields = frontmatter(await readFile(file, 'utf8'))
+  assert.equal(fields.source, 'plugin')
   await writeFile(
     file,
     markdown({
@@ -1073,4 +1113,41 @@ test('读取其他工具的 Hub 明细，拒绝附件越界与环境混用', () 
       }),
     ),
   )
+})
+
+test('报告列表保留不同环境下同名文件的路径及校验错误', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'caserelay-report-errors-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const paths = ['development', 'staging'].map(
+    (env) => reportFolder + '/' + env + '/jira/T-1/CASE-0001.md',
+  )
+  for (const file of paths) {
+    await mkdir(join(root, file, '..'), { recursive: true })
+    await writeFile(
+      join(root, file),
+      markdown({
+        source: 'script',
+        title: 'sample',
+        site: 'demo',
+        environment: 'development',
+        executedAt: '2026-12-30T06:42:20.123Z',
+        duration: -1,
+      }),
+    )
+  }
+  const { errors } = await fixture(root).store.load()
+  assert.equal(errors.length, 2)
+  const english = errors.map((e) => renderNotice(e, dictionaryText('en')))
+  for (const path of paths)
+    assert.ok(
+      english.some((text) => text.includes(path)),
+      english.join('\n'),
+    )
+  for (const e of errors) {
+    assert.match(renderNotice(e), /无效的报告字段 duration/)
+    assert.match(
+      renderNotice(e, dictionaryText('en')),
+      /Invalid report field duration/,
+    )
+  }
 })

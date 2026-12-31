@@ -1,3 +1,4 @@
+import { useTranslation } from '@/client/i18n'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -22,6 +23,7 @@ export function ChoiceInput({
   tags,
   disabled,
 }: ChoiceInputProps) {
+  const t = useTranslation()
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'closed' | 'all' | 'filter'>('closed')
@@ -100,7 +102,7 @@ export function ChoiceInput({
         selectedIds={tags?.values}
         items={
           canCreate
-            ? [...choices, { id: name, label: '新增「' + name + '」' }]
+            ? [...choices, { id: name, label: t('choice.create', { name }) }]
             : choices
         }
         onSelect={select}
@@ -113,7 +115,7 @@ export function ChoiceInput({
                 className="choice-tag"
                 type="button"
                 disabled={disabled}
-                aria-label={'移除标签 ' + tag}
+                aria-label={t('choice.remove') + ' ' + tag}
                 onClick={() => {
                   tags.onChange(
                     tags.values.filter((current) => current !== tag),
@@ -132,7 +134,9 @@ export function ChoiceInput({
               disabled={disabled}
               autoComplete="off"
               spellCheck={false}
-              placeholder={tags?.values.length ? '继续添加标签' : placeholder}
+              placeholder={
+                tags?.values.length ? t('choice.another') : placeholder
+              }
               className="choice-input"
               aria-haspopup="menu"
               aria-expanded={open}
@@ -180,8 +184,8 @@ export function ChoiceInput({
                 type="button"
                 size="sm"
                 className="choice-clear"
-                aria-label={'清空' + label}
-                title={'清空' + label}
+                aria-label={t('choice.clear', { label })}
+                title={t('choice.clear', { label })}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   tags?.onChange([])
@@ -198,7 +202,7 @@ export function ChoiceInput({
                 size="sm"
                 className="choice-toggle"
                 disabled={disabled}
-                aria-label={'选择' + label}
+                aria-label={t('choice.select', { label })}
                 aria-haspopup="menu"
                 aria-expanded={open}
                 onClick={() => {

@@ -1,3 +1,4 @@
+import { useTranslation, type Translate } from '@/client/i18n'
 import {
   Button,
   IconChevronDownOutlineRegular,
@@ -9,7 +10,6 @@ import { CaseMarkdown } from './CaseMarkdown'
 import { ReportStatus } from './ReportBody'
 import { TaskResult } from './TaskResult'
 import { canRerun, jobPrompt, jobTask, runnable } from '@/shared/jobs'
-import { outcomes } from '@/shared/reports'
 import type { Job, JobRow, TaskCardProps } from '@/types/jobs'
 
 interface TaskDetailsProps extends TaskCardProps {
@@ -18,6 +18,7 @@ interface TaskDetailsProps extends TaskCardProps {
 }
 
 function TaskRules({ job }: { job: Job }) {
+  const t = useTranslation()
   // 按任务快照标注每条规则的适用范围，跳过的用例不参与分配。
   const tasks = runnable(job).map((row) => jobTask(job, row.task!))
   return (
@@ -31,11 +32,14 @@ function TaskRules({ job }: { job: Job }) {
               <code>{key}</code>
             </header>
             {matches.length === job.rows.length ? (
-              <small>适用于全部 {matches.length} 条用例</small>
+              <small>{t('rule.all', { count: matches.length })}</small>
             ) : (
               <details>
                 <summary>
-                  适用用例（{matches.length} / {job.rows.length}）
+                  {t('rule.some', {
+                    count: matches.length,
+                    total: job.rows.length,
+                  })}
                 </summary>
                 {matches.map((task) => (
                   <small key={task.path}>{task.path}</small>
@@ -50,11 +54,11 @@ function TaskRules({ job }: { job: Job }) {
   )
 }
 
-function rowLabel(row: JobRow, stopped: boolean) {
-  if (row.status) return outcomes[row.status]
-  if (row.reason) return '跳过'
-  if (row.run) return stopped ? '终止中' : '已提交'
-  return stopped ? '未执行' : '待执行'
+function rowLabel(t: Translate, row: JobRow, stopped: boolean) {
+  if (row.status) return t.outcome({ status: row.status })
+  if (row.reason) return t('status.skipped')
+  if (row.run) return stopped ? t('status.stopping') : t('status.sent')
+  return stopped ? t('status.notRun') : t('status.pending')
 }
 
 type Panel = 'cases' | 'rules' | 'prompt'
@@ -66,6 +70,7 @@ export function TaskDetails({
   defaultOpen,
   caseLink,
 }: TaskDetailsProps) {
+  const t = useTranslation()
   const [selection, setPanel] = useState<Panel | null>()
   const panel =
     selection === undefined ? (defaultOpen ? 'cases' : null) : selection
@@ -101,9 +106,9 @@ export function TaskDetails({
   return (
     <div className="task-details">
       <div className="task-sections">
-        {toggle('cases', '用例明细', job.rows.length)}
-        {ruleCount > 0 && toggle('rules', '业务规则', ruleCount)}
-        {prompt && toggle('prompt', '追加提示词')}
+        {toggle('cases', t('task.cases'), job.rows.length)}
+        {ruleCount > 0 && toggle('rules', t('rule.list'), ruleCount)}
+        {prompt && toggle('prompt', t('run.instructions'))}
       </div>
       {panel === 'rules' && <TaskRules job={job} />}
       {panel === 'prompt' && <p className="task-text">{prompt}</p>}
@@ -122,14 +127,14 @@ export function TaskDetails({
                       <ReportStatus report={report} />
                     ) : (
                       <Tag tone={row.run ? 'info' : 'neutral'}>
-                        {rowLabel(row, job.state === 'stopped')}
+                        {rowLabel(t, row, job.state === 'stopped')}
                       </Tag>
                     )}
                   </div>
                   <small>{row.path}</small>
-                  {row.reason && <small>{row.reason}</small>}
+                  {row.reason && <small>{t.record(row.reason)}</small>}
                 </div>
-                {row.status && !report && <small>无关联报告</small>}
+                {row.status && !report && <small>{t('task.noReport')}</small>}
                 {row.status && row.run && report && (
                   <Button
                     size="sm"
@@ -144,7 +149,7 @@ export function TaskDetails({
                     }
                     onClick={() => setExpanded(open ? null : row.path)}
                   >
-                    {open ? '收起结果' : '查看结果'}
+                    {open ? t('task.hide') : t('task.show')}
                   </Button>
                 )}
               </header>
