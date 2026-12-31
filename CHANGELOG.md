@@ -1,6 +1,18 @@
 # Changelog
 
 
+## v1.3.0
+
+[compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v1.2.0...v1.3.0)
+
+### 🚀 Enhancements
+
+- Add bilingual UI, spreadsheet imports and dual-platform execution ([dfda1c6](https://github.com/caserelay/dsh-plugin-caserelay/commit/dfda1c6))
+
+### ❤️ Contributors
+
+- Wenqing <wenqing@kerrylan.com>
+
 ## v1.2.0
 
 [compare changes](https://github.com/caserelay/dsh-plugin-caserelay/compare/v1.1.0...v1.2.0)
